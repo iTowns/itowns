@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { createContext2D } from 'Utils/CanvasUtils';
 
+const cache = new WeakMap();
+
 // Taken from Potree. Copyright (c) 2011-2020, Markus Schütz All rights reserved.
 // https://github.com/potree/potree/blob/develop/src/materials/PointCloudMaterial.js
-export default function generateGradientTexture(gradient) {
+function generateGradientTexture(gradient) {
     const size = 64;
     const context = createContext2D(size, size);
     context.rect(0, 0, size, size);
@@ -18,5 +20,14 @@ export default function generateGradientTexture(gradient) {
     const texture = new THREE.CanvasTexture(context.canvas);
     texture.needsUpdate = true;
     texture.minFilter = THREE.LinearFilter;
+    return texture;
+}
+
+export default function getGradientTexture(gradient) {
+    let texture = cache.get(gradient);
+    if (!texture) {
+        texture = generateGradientTexture(gradient);
+        cache.set(gradient, texture);
+    }
     return texture;
 }

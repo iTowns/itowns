@@ -254,6 +254,9 @@ export class RasterColorTile extends RasterTile {
     get effect_parameter() {
         return this.layer.effect_parameter;
     }
+    get valueRange() {
+        return this.layer.valueRange;
+    }
     get transparent() {
         return this.layer.transparent;
     }
