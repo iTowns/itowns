@@ -14,7 +14,8 @@ export default {
             ObjectRemovalHelper.removeChildrenAndCleanupRecursively(layer, node);
             return;
         }
-        if (!node.visible) {
+
+        if (!(node.visible && node.material.visible)) {
             return;
         }
 
@@ -67,10 +68,7 @@ export default {
             zoomDest = extentsDestination[0].zoom;
         }
 
-        // check if it's tile level is equal to display level layer.
-        // TO DO updata at all level asked
-        // if ((zoomDest < layer.zoom.min && zoomDest > layer.zoom.max) ||
-        if (zoomDest != layer.zoom.min ||
+        if ((zoomDest < layer.zoom.min || zoomDest >= layer.zoom.max) ||
         // check if there's data in extent tile.
             !this.source.hasData(node.extent) ||
         // In FileSource case, check if the feature center is in extent tile.

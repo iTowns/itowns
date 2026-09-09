@@ -1225,7 +1225,7 @@ export default {
      */
     convert(options = {}) {
         deprecatedFeature2MeshOptions(options);
-        return function _convert(collection) {
+        return function _convert(collection, to) {
             if (!collection) { return; }
 
             if (!options.pointMaterial) {
@@ -1243,6 +1243,8 @@ export default {
             style = this?.style || (options.style ? new Style(options.style) : defaultStyle);
 
             context.setCollection(collection);
+            options.zoom = to.zoom;
+            context.setZoom(to.zoom);
 
             const features = collection.features;
             if (!features || features.length == 0) { return; }
