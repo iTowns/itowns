@@ -1,0 +1,13 @@
+# Tasks
+
+## 1. Same-CRS crop in the geographic transform materials
+
+- [x] 1.1 Add failing tests for `materialUnit` (exported by `packages/Main/src/Renderer/GeographicTransformMaterials.js`) in `packages/Main/test/unit/geographictransformmaterials.js`. With the output extent of an EPSG:3857 level-10 tile and a texture whose `extent` is its level-9 parent `Tile`, `uniforms.mapTransform` must be the quadrant crop (scale 0.5, offset 0 or 0.5 matching the child). With a texture whose extent equals the tile, it must be identity. The material must use the crop shader (`OPTIMIZED` define, no `EPSG_4326_EPSG_3857` define). Verify from `packages/Main` with `npm run base-test-unit -- test/unit/geographictransformmaterials.js` (the new tests fail).
+- [x] 1.2 In `packages/Main/src/Renderer/Shader/geoTransformFS.glsl`, move `optimized()` and the `OPTIMIZED` branch of `main()` out of `#ifdef EPSG_4326_EPSG_3857`, keeping the out-of-texture `discard` (design D2). Verify that `materialMercatorToWGS84Optimized` still compiles with both defines by running `npm run base-test-unit -- test/unit/webglcomposer.js` and the browser check in 2.1.
+- [x] 1.3 In `GeographicTransformMaterials.js`, move the crop `setTexture(texture)` of `materialMercatorToWGS84Optimized` into the `GeographicTransformMaterial` base class: it sets `mapTransform` to `outputExtent.transformToParent(textureExtentInOutputCrs)` through module-level scratch objects. Build `materialUnit` and `materialMercatorToWGS84Optimized` as plain `GeographicTransformMaterial`s, `materialUnit` with `defines: { OPTIMIZED: 1 }`; `materialMercatorToWGS84` keeps its own `setTexture` (design D1, D3). Verify that the tests from 1.1 pass, and that the existing `drawMap` tests in `webglcomposer.js` still pass.
+
+## 2. Integration checks
+
+- [x] 2.1 Run `npm run build-dev`, serve the repository, and open `examples/vector_tile_raster_2d.html` around Paris (EPSG:3857 coordinates 261845, 6250566, range 400000 then 200000). Hold the `.pbf` responses after the first level loads, then force a redraw. Verify that each level-10 child's render target equals the matching quadrant of its parent's render target, not the parent's whole target, and that the screenshot no longer repeats Paris in each quadrant. Also verify that a tile whose own `.pbf` returns 404 shows imagery aligned with its neighbors.
+- [x] 2.2 Check that a globe view with Web Mercator color layers is unchanged, for instance by opening `examples/view_3d_map.html` after a zoom-in, and that inherited imagery stays aligned.
+- [x] 2.3 Run `npm run lint`, `npm run typecheck` and, from `packages/Main`, `npm run test-unit`. Verify that all pass.
