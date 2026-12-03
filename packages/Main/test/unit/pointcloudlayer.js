@@ -3,6 +3,7 @@ import * as sinon from 'sinon';
 import * as THREE from 'three';
 import PointCloudLayer from 'Layer/PointCloudLayer';
 import OBB from 'Renderer/OBB';
+import PointsMaterial, { PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 
 const TTL = 10000;
 const EPSILON = 10;
@@ -457,6 +458,26 @@ describe('PointCloudLayer', function () {
                 assert.strictEqual(node.obj, undefined);
             }
             assert.strictEqual(layer.group.children.length, 0);
+        });
+
+        it('uploads the adaptive size visibility texture only when visibility changes', function () {
+            layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+            layer.root = createNode({ numPoints: 100, sse: 1 });
+            const texture = layer.material.visibleNodes;
+
+            // Frame 1 : root becomes visible
+            layer._candidateNodes.push(layer.root);
+            layer.postUpdate();
+            const version = texture.version;
+
+            // Frame 2 : visibility unchanged
+            layer._candidateNodes.push(layer.root);
+            layer.postUpdate();
+            assert.strictEqual(texture.version, version, 'Expected texture to not be uploaded again');
+
+            // Frame 3 : root becomes not visible
+            layer.postUpdate();
+            assert.ok(texture.version > version, 'Expected texture to be uploaded');
         });
     });
 
