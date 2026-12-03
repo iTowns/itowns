@@ -178,6 +178,7 @@ export const ELEVATION_MODES = {
     RGBA: 0,
     COLOR: 1,
     DATA: 2,
+    TERRAIN_RGB: 3,
 } as const;
 
 /**

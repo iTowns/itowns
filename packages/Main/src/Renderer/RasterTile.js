@@ -4,7 +4,7 @@ import LayerUpdateState from 'Layer/LayerUpdateState';
 import { nextLevelToFetch } from 'Layer/LayerUpdateStrategy';
 import handlingError from 'Process/handlerNodeError';
 import { checkNodeElevationTextureValidity, insertSignificantValuesFromParent, computeMinMaxElevation } from 'Parser/XbilParser';
-import { computeTerrainRGBMinMax, TERRAIN_RGB_MIN_ELEVATION, TERRAIN_RGB_MAX_ELEVATION } from 'Utils/DEMUtils';
+import { TERRAIN_RGB_MIN_ELEVATION, TERRAIN_RGB_MAX_ELEVATION } from 'Utils/DEMUtils';
 
 export const EMPTY_TEXTURE_ZOOM = -1;
 
@@ -278,6 +278,8 @@ export class RasterElevationTile extends RasterTile {
         // Define elevation properties
         if (layer.useRgbaTextureElevation) {
             defaultEle.mode = ELEVATION_MODES.RGBA;
+        } else if (layer.useTerrainRGBElevation) {
+            defaultEle.mode = ELEVATION_MODES.TERRAIN_RGB;
         } else if (layer.useColorTextureElevation) {
             this.scaleFactor = layer.colorTextureElevationMaxZ - layer.colorTextureElevationMinZ;
             defaultEle.mode = ELEVATION_MODES.COLOR;
@@ -293,23 +295,13 @@ export class RasterElevationTile extends RasterTile {
         this.zmin = layer.zmin ?? defaultEle.zmin;
         this.zmax = layer.zmax ?? defaultEle.zmax;
 
-        if (layer.useRgbaTextureElevation) {
-            // Conservative bounds, until a texture is parsed.
-            this.setTerrainRGBBounds({
-                min: Math.max(this.zmin, TERRAIN_RGB_MIN_ELEVATION),
-                max: Math.min(this.zmax, TERRAIN_RGB_MAX_ELEVATION),
-            });
+        if (layer.useTerrainRGBElevation) {
+            // Conservative bounds until the first texture is loaded.
+            this.min = Math.max(this.zmin, TERRAIN_RGB_MIN_ELEVATION);
+            this.max = Math.min(this.zmax, TERRAIN_RGB_MAX_ELEVATION);
         }
 
-        // The Terrain-RGB bounds depend on the layer scale (see setTerrainRGBBounds).
-        this._handlerScaleChanged = () => {
-            this._handlerCBEvent();
-            if (this.layer.useRgbaTextureElevation) {
-                this.updateMinMaxElevation();
-                this.dispatchEvent({ type: 'rasterElevationLevelChanged', node: this });
-            }
-        };
-        layer.addEventListener('scale-property-changed', this._handlerScaleChanged);
+        layer.addEventListener('scale-property-changed', this._handlerCBEvent);
     }
 
     get scale() {
@@ -319,7 +311,7 @@ export class RasterElevationTile extends RasterTile {
     dispose(removeEvent) {
         super.dispose(removeEvent);
         if (removeEvent) {
-            this.layer.removeEventListener('scale-property-changed', this._handlerScaleChanged);
+            this.layer.removeEventListener('scale-property-changed', this._handlerCBEvent);
         }
     }
 
@@ -355,24 +347,9 @@ export class RasterElevationTile extends RasterTile {
         }
     }
 
-    /**
-     * Sets the elevation bounds from Terrain-RGB values. The OBB scales `min` and `max`
-     * while the shader adds the bias unscaled, so the bias is converted to raw units here.
-     *
-     * @param {{min: number, max: number}} bounds - The bounds, in raw elevation units.
-     */
-    setTerrainRGBBounds({ min, max }) {
-        const bias = (this.bias ?? 0) / (this.layer.scale || 1);
-        this.min = min + bias;
-        this.max = max + bias;
-    }
-
     updateMinMaxElevation() {
         const firstValidIndex = this.textures.findIndex(texture => texture?.isTexture);
-        if (firstValidIndex !== -1 && this.layer.useRgbaTextureElevation) {
-            this.setTerrainRGBBounds(computeTerrainRGBMinMax(
-                this.textures[firstValidIndex], this.offsetScales[firstValidIndex], this.zmin, this.zmax));
-        } else if (firstValidIndex !== -1 && !this.layer.useColorTextureElevation) {
+        if (firstValidIndex !== -1 && !this.layer.useColorTextureElevation) {
             const { min, max } = computeMinMaxElevation(
                 this.textures[firstValidIndex],
                 this.offsetScales[firstValidIndex],
@@ -380,6 +357,7 @@ export class RasterElevationTile extends RasterTile {
                     noDataValue: this.layer.noDataValue,
                     zmin: this.layer.zmin,
                     zmax: this.layer.zmax,
+                    useTerrainRGBElevation: this.layer.useTerrainRGBElevation,
                 });
             if (this.min != min || this.max != max) {
                 this.min = isNaN(min) ? this.min : min;
@@ -389,9 +367,6 @@ export class RasterElevationTile extends RasterTile {
     }
 
     replaceNoDataValueFromTexture(texture) {
-        if (this.layer.useRgbaTextureElevation) {
-            return;
-        }
         const nodatavalue = this.layer.noDataValue;
         if (nodatavalue == undefined) {
             return;

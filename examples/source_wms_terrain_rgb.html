@@ -60,7 +60,7 @@
             });
             const elevation = new itowns.ElevationLayer('IGN Terrain-RGB', {
                 source,
-                useRgbaTextureElevation: true,
+                useTerrainRGBElevation: true,
                 // Avoid expensive near-global WMS requests at low zoom levels.
                 zoom: { min: 8 },
                 // This example is restricted to the Alps; the bounds also improve culling.

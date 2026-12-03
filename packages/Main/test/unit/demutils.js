@@ -7,7 +7,8 @@ import GlobeView from 'Core/Prefab/GlobeView';
 import { Coordinates, Extent } from '@itowns/geographic';
 import TileMesh from 'Core/TileMesh';
 import OBB from 'Renderer/OBB';
-import DEMUtils, { readTextureValueWithBilinearFiltering, computeTerrainRGBMinMax } from 'Utils/DEMUtils';
+import DEMUtils, { readTextureValueWithBilinearFiltering } from 'Utils/DEMUtils';
+import { computeMinMaxElevation } from 'Parser/XbilParser';
 import { sharedReadContext2D } from 'Utils/CanvasUtils';
 import { LayeredMaterial } from 'Renderer/LayeredMaterial';
 import * as sinon from 'sinon';
@@ -33,7 +34,7 @@ describe('DemUtils', function () {
             1, 134, 160, 255, 1, 134, 170, 255,
             1, 134, 180, 255, 1, 134, 190, 255,
         ]), 2, 2, THREE.RGBAFormat);
-        const metadata = { useRgbaTextureElevation: true };
+        const metadata = { useTerrainRGBElevation: true };
         assert.equal(readTextureValueWithBilinearFiltering(metadata, texture, 0.25, 0.25), 0);
         assert.equal(readTextureValueWithBilinearFiltering(metadata, texture, 0.75, 0.75), 3);
         assert.equal(readTextureValueWithBilinearFiltering(metadata, texture, 0.5, 0.5), 1.5);
@@ -43,7 +44,7 @@ describe('DemUtils', function () {
         const texture = new THREE.DataTexture(new Uint8Array([
             1, 134, 159, 255, 1, 134, 255, 255, 1, 135, 0, 255,
         ]), 3, 1, THREE.RGBAFormat);
-        const metadata = { useRgbaTextureElevation: true };
+        const metadata = { useTerrainRGBElevation: true };
         assert.ok(Math.abs(readTextureValueWithBilinearFiltering(metadata, texture, 1 / 6, 0.5) + 0.1) < 1e-9);
         assert.ok(Math.abs(readTextureValueWithBilinearFiltering(metadata, texture, 2 / 3, 0.5) - 9.55) < 1e-9);
     });
@@ -55,8 +56,13 @@ describe('DemUtils', function () {
             pixels.set([value >> 16, (value >> 8) & 255, value & 255, 255], i * 4);
         }
         const texture = new THREE.DataTexture(pixels, 4, 4, THREE.RGBAFormat);
-        const topLeft = computeTerrainRGBMinMax(texture, new THREE.Vector4(0, 0, 0.5, 0.5));
-        const bottomRight = computeTerrainRGBMinMax(texture, new THREE.Vector4(0.5, 0.5, 0.5, 0.5), 7, 12);
+        const options = { useTerrainRGBElevation: true };
+        const topLeft = computeMinMaxElevation(texture, new THREE.Vector4(0, 0, 0.5, 0.5), options);
+        const bottomRight = computeMinMaxElevation(texture, new THREE.Vector4(0.5, 0.5, 0.5, 0.5), {
+            ...options,
+            zmin: 7,
+            zmax: 12,
+        });
         assert.deepEqual(topLeft, { min: -0.5, max: 10.5 });
         assert.deepEqual(bottomRight, { min: 7, max: 12 });
     });
@@ -68,10 +74,15 @@ describe('DemUtils', function () {
         try {
             const texture = new THREE.Texture({ width: 1, height: 1 });
             const pitch = new THREE.Vector4(0, 0, 1, 1);
-            assert.deepEqual(computeTerrainRGBMinMax(texture, pitch), { min: -0.5, max: 0.5 });
+            const options = { useTerrainRGBElevation: true };
+            assert.deepEqual(computeMinMaxElevation(texture, pitch, options), { min: -0.5, max: 0.5 });
             assert.equal(read.callCount, 1);
             read.returns({ data: new Uint8ClampedArray([0, 0, 0, 0]) });
-            assert.deepEqual(computeTerrainRGBMinMax(texture, pitch, -100, 5000), { min: -100, max: 5000 });
+            assert.deepEqual(computeMinMaxElevation(texture, pitch, {
+                ...options,
+                zmin: -100,
+                zmax: 5000,
+            }), { min: -100, max: 5000 });
             assert.equal(read.callCount, 2);
         } finally {
             draw.restore();
@@ -81,7 +92,7 @@ describe('DemUtils', function () {
 
     it('rejects noDataValue for Terrain-RGB elevation', () => {
         assert.throws(() => new ElevationLayer('rgb', {
-            useRgbaTextureElevation: true,
+            useTerrainRGBElevation: true,
             noDataValue: -9999,
         }), /noDataValue is not supported/);
     });

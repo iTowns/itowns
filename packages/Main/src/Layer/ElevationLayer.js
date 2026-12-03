@@ -21,11 +21,10 @@ import { RasterElevationTile } from 'Renderer/RasterTile';
  * ```
  * @property {number} colorTextureElevationMinZ - elevation minimum in `useColorTextureElevation` mode.
  * @property {number} colorTextureElevationMaxZ - elevation maximum in `useColorTextureElevation` mode.
- * @property {boolean} useRgbaTextureElevation - Decode lossless RGB textures using the Mapbox Terrain-RGB encoding:
+ * @property {boolean} useRgbaTextureElevation - Decode RGBA textures containing IEEE 754 float32 elevations.
+ * @property {boolean} useTerrainRGBElevation - Decode lossless RGB textures using the Mapbox Terrain-RGB encoding:
  * `-10000 + (R * 65536 + G * 256 + B) * 0.1` meters, where each channel is an 8-bit value.
- * This is not an IEEE 754 float encoding. Use PNG rather than JPEG to preserve channel values.
- * The elevation bounds are computed from the texture; `clampValues` also limits the bounds before it loads.
- * The `noDataValue` option is not supported in this mode.
+ * Use PNG rather than JPEG to preserve channel values. The `noDataValue` option is not supported in this mode.
  *
  * @extends RasterLayer
  */
@@ -68,6 +67,7 @@ class ElevationLayer extends RasterLayer {
             noDataValue,
             clampValues,
             useRgbaTextureElevation,
+            useTerrainRGBElevation,
             useColorTextureElevation,
             colorTextureElevationMinZ,
             colorTextureElevationMaxZ,
@@ -76,8 +76,11 @@ class ElevationLayer extends RasterLayer {
             ...rasterConfig
         } = config;
 
-        if (useRgbaTextureElevation && noDataValue != undefined) {
+        if (useTerrainRGBElevation && noDataValue != undefined) {
             throw new Error('noDataValue is not supported for Terrain-RGB elevation');
+        }
+        if (useRgbaTextureElevation && useTerrainRGBElevation) {
+            throw new Error('useRgbaTextureElevation and useTerrainRGBElevation are mutually exclusive');
         }
 
         super(id, rasterConfig);
@@ -107,6 +110,7 @@ class ElevationLayer extends RasterLayer {
         this.defineLayerProperty('scale', scale);
 
         this.useRgbaTextureElevation = useRgbaTextureElevation;
+        this.useTerrainRGBElevation = useTerrainRGBElevation;
         this.useColorTextureElevation = useColorTextureElevation;
         this.colorTextureElevationMinZ = colorTextureElevationMinZ;
         this.colorTextureElevationMaxZ = colorTextureElevationMaxZ;

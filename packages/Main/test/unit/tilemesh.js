@@ -176,7 +176,7 @@ describe('TileMesh', function () {
     });
 
     it('RasterElevationTile uses conservative Terrain-RGB bounds', () => {
-        elevationLayer.useRgbaTextureElevation = true;
+        elevationLayer.useTerrainRGBElevation = true;
         const tileMesh = new TileMesh(geom, material, planarlayer, tile.toExtent('EPSG:3857'), 0);
         tileMesh.parent = {};
         const rasterNode = elevationLayer.addRasterTile(tileMesh);
@@ -194,15 +194,14 @@ describe('TileMesh', function () {
         clampedNode.setTextures([texture]);
         assert.equal(clampedNode.min, 4478.5);
         assert.equal(clampedNode.max, 4479.5);
-        clampedNode.bias = 50;
         elevationLayer.scale = 2;
-        assert.equal(clampedNode.min, 4503.5);
-        assert.equal(clampedNode.max, 4504.5);
+        assert.equal(clampedNode.min, 4478.5);
+        assert.equal(clampedNode.max, 4479.5);
         const replacement = new THREE.DataTexture(new Uint8Array([2, 54, 104, 255]), 1, 1, THREE.RGBAFormat);
         replacement.extent = tile;
         clampedNode.setTextures([replacement]);
-        assert.equal(clampedNode.min, 4524.5);
-        assert.equal(tileMesh.obb.z.min, 4524.5);
+        assert.equal(clampedNode.min, 4499.5);
+        assert.equal(tileMesh.obb.z.min, 4499.5);
         elevationLayer.scale = 1;
         delete elevationLayer.zmin;
         delete elevationLayer.zmax;
@@ -210,7 +209,7 @@ describe('TileMesh', function () {
 
 
     it('RasterElevationTile is set if ElevationLayer.useColorTextureElevation is true', () => {
-        delete elevationLayer.useRgbaTextureElevation;
+        delete elevationLayer.useTerrainRGBElevation;
         elevationLayer.useColorTextureElevation = true;
         elevationLayer.colorTextureElevationMinZ = 10;
         elevationLayer.colorTextureElevationMaxZ = 100;
