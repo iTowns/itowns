@@ -97,10 +97,11 @@ export function checkNodeElevationTextureValidity(data, noDataValue) {
 }
 
 // This function replaces noDataValue by significant values from parent texture (or 0)
-export function insertSignificantValuesFromParent(data, dataParent = () => 0, noDataValue) {
+export function insertSignificantValuesFromParent(data, dataParent, noDataValue) {
+    const getParentValue = dataParent ?? (() => 0);
     for (let i = 0, l = data.length; i < l; ++i) {
         if (data[i] === noDataValue) {
-            data[i] = dataParent(i);
+            data[i] = getParentValue(i);
         }
     }
 }
