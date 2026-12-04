@@ -610,7 +610,9 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
     }
 
     public getCurrentElevationTile(): RasterElevationTile | undefined {
-        return this.elevationTiles.filter(a => a.visible && a.hasData()).sort((a, b) => b.level - a.level)[0];
+        return this.elevationTiles
+            .filter(t => t.visible && t.hasData())
+            .sort((a, b) => b.level - a.level)[0];
     }
 
     public updateElevations() {
