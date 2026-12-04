@@ -3,6 +3,10 @@ import { Coordinates } from '@itowns/geographic';
 import { sharedReadContext2D } from 'Utils/CanvasUtils';
 import placeObjectOnGround from 'Utils/placeObjectOnGround';
 
+// Terrain-RGB (Mapbox) encoding: elevation = -10000 + (R * 65536 + G * 256 + B) * 0.1
+export const TERRAIN_RGB_MIN_ELEVATION = -10000;
+export const TERRAIN_RGB_MAX_ELEVATION = TERRAIN_RGB_MIN_ELEVATION + 0xffffff * 0.1;
+
 const FAST_READ_Z = 0;
 const PRECISE_READ_Z = 1;
 
@@ -107,6 +111,38 @@ function tileAt(pt, tile) {
     }
 }
 
+/**
+ * Reads the RGBA pixels of a rectangular region of an image texture
+ * (texture without `image.data`) with a 2D canvas.
+ *
+ * @param {THREE.Texture} texture - The texture to read.
+ * @param {number} minx - The x coordinate (in texels) of the region.
+ * @param {number} miny - The y coordinate (in texels) of the region.
+ * @param {number} dw - The width (in texels) of the region.
+ * @param {number} dh - The height (in texels) of the region.
+ * @returns {ImageData} The pixels of the region, 4 bytes per texel.
+ */
+export function readImageRegion(texture, minx, miny, dw, dh) {
+    const ctx = sharedReadContext2D();
+    ctx.canvas.width = Math.max(ctx.canvas.width, dw);
+    ctx.canvas.height = Math.max(ctx.canvas.height, dh);
+
+    ctx.drawImage(texture.image, minx, miny, dw, dh, 0, 0, dw, dh);
+    return ctx.getImageData(0, 0, dw, dh);
+}
+
+/**
+ * Decodes an elevation encoded with the Terrain-RGB encoding.
+ * It is not an IEEE 754 float encoding.
+ *
+ * @param {ArrayLike<number>} data - RGBA bytes.
+ * @param {number} index - Index of the red channel of the texel.
+ * @returns {number} The elevation in meters.
+ */
+export function decodeTerrainRGB(data, index) {
+    return TERRAIN_RGB_MIN_ELEVATION + (data[index] * 65536 + data[index + 1] * 256 + data[index + 2]) * 0.1;
+}
+
 function _readTextureValueAt(metadata, texture, ...uv) {
     for (let i = 0; i < uv.length; i += 2) {
         uv[i] = THREE.MathUtils.clamp(uv[i], 0, texture.image.width - 1);
@@ -114,6 +150,14 @@ function _readTextureValueAt(metadata, texture, ...uv) {
     }
 
     if (texture.image.data) {
+        if (metadata.useTerrainRGBElevation) {
+            const values = [];
+            for (let i = 0; i < uv.length; i += 2) {
+                const index = 4 * (uv[i + 1] * texture.image.width + uv[i]);
+                values.push(decodeTerrainRGB(texture.image.data, index));
+            }
+            return uv.length === 2 ? values[0] : values;
+        }
         // read a single value
         if (uv.length === 2) {
             const v = texture.image.data[uv[1] * texture.image.width + uv[0]];
@@ -140,12 +184,7 @@ function _readTextureValueAt(metadata, texture, ...uv) {
         const dw = maxx - minx + 1;
         const dh = maxy - miny + 1;
 
-        const ctx = sharedReadContext2D();
-        ctx.canvas.width = Math.max(ctx.canvas.width, dw);
-        ctx.canvas.height = Math.max(ctx.canvas.height, dh);
-
-        ctx.drawImage(texture.image, minx, miny, dw, dh, 0, 0, dw, dh);
-        const d = ctx.getImageData(0, 0, dw, dh);
+        const d = readImageRegion(texture, minx, miny, dw, dh);
 
         const result = [];
         for (let i = 0; i < uv.length; i += 2) {
@@ -153,10 +192,13 @@ function _readTextureValueAt(metadata, texture, ...uv) {
             const oy = uv[i + 1] - miny;
 
             // d is 4 bytes per pixel
-            const v = THREE.MathUtils.lerp(
-                metadata.colorTextureElevationMinZ,
-                metadata.colorTextureElevationMaxZ,
-                d.data[4 * oy * dw + 4 * ox] / 255);
+            const index = 4 * (oy * dw + ox);
+            const v = metadata.useTerrainRGBElevation ?
+                (d.data[index + 3] === 255 ? decodeTerrainRGB(d.data, index) : undefined) :
+                THREE.MathUtils.lerp(
+                    metadata.colorTextureElevationMinZ,
+                    metadata.colorTextureElevationMaxZ,
+                    d.data[index] / 255);
             result.push(v != metadata.noDataValue ? v : undefined);
         }
         if (uv.length === 2) {

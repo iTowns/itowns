@@ -1,4 +1,11 @@
-import { readTextureValueWithBilinearFiltering } from 'Utils/DEMUtils';
+import * as THREE from 'three';
+import {
+    readTextureValueWithBilinearFiltering,
+    decodeTerrainRGB,
+    readImageRegion,
+    TERRAIN_RGB_MIN_ELEVATION,
+    TERRAIN_RGB_MAX_ELEVATION,
+} from 'Utils/DEMUtils';
 
 function minMax4Corners(texture, pitch, options) {
     const u = pitch.x;
@@ -22,17 +29,84 @@ function minMax4Corners(texture, pitch, options) {
 }
 
 /**
- * Calculates the minimum maximum texture elevation with xbil data
+ * Calculates conservative bounds for a Terrain-RGB texture.
+ * The scan includes the texels touched by linear filtering at the pitch borders.
+ */
+function computeTerrainRGBMinMax(texture, pitch, options) {
+    const { width, height, data } = texture.image;
+    const lower = Math.max(options.zmin ?? -Infinity, TERRAIN_RGB_MIN_ELEVATION);
+    const upper = Math.min(options.zmax ?? Infinity, TERRAIN_RGB_MAX_ELEVATION);
+
+    const minX = THREE.MathUtils.clamp(Math.floor(pitch.x * width - 0.5), 0, width - 1);
+    const maxX = THREE.MathUtils.clamp(Math.ceil((pitch.x + pitch.z) * width - 0.5), 0, width - 1);
+    const minY = THREE.MathUtils.clamp(Math.floor(pitch.y * height - 0.5), 0, height - 1);
+    const maxY = THREE.MathUtils.clamp(Math.ceil((pitch.y + pitch.w) * height - 0.5), 0, height - 1);
+    const regionWidth = maxX - minX + 1;
+    const regionHeight = maxY - minY + 1;
+
+    let pixels;
+    let first;
+    let stride;
+    if (data) {
+        if (texture.format !== THREE.RGBAFormat || texture.type !== THREE.UnsignedByteType ||
+            data.length !== width * height * 4) {
+            throw new Error('Terrain-RGB data textures must contain 8-bit RGBA pixels');
+        }
+        pixels = data;
+        first = minY * width + minX;
+        stride = width;
+    } else {
+        pixels = readImageRegion(texture, minX, minY, regionWidth, regionHeight).data;
+        first = 0;
+        stride = regionWidth;
+    }
+
+    let min = Infinity;
+    let max = -Infinity;
+    for (let y = 0; y < regionHeight; y++) {
+        for (let x = 0; x < regionWidth; x++) {
+            const index = 4 * (first + y * stride + x);
+            // Canvas may premultiply transparent PNG pixels and change their RGB bytes.
+            if (!data && pixels[index + 3] !== 255) {
+                return {
+                    min: THREE.MathUtils.clamp(TERRAIN_RGB_MIN_ELEVATION, lower, upper),
+                    max: THREE.MathUtils.clamp(TERRAIN_RGB_MAX_ELEVATION, lower, upper),
+                };
+            }
+            const value = decodeTerrainRGB(pixels, index);
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+    }
+
+    if (min === Infinity || max === -Infinity) {
+        return { min: null, max: null };
+    }
+
+    // Leave room for single-precision arithmetic in the vertex shader.
+    return {
+        min: THREE.MathUtils.clamp(min - 0.5, lower, upper),
+        max: THREE.MathUtils.clamp(max + 0.5, lower, upper),
+    };
+}
+
+/**
+ * Calculates the minimum and maximum elevation of an XBIL or Terrain-RGB texture.
  *
  * @param      {THREE.Texture}   texture                     The texture to parse
  * @param      {THREE.Vector4}   pitch                       The pitch,  restrict zone to parse
- * @param      {object}          options                     No data value and clamp values
- * @param      {number}          options.noDataValue         No data value
+ * @param      {object}          options                     Encoding and clamp values
+ * @param      {number}          [options.noDataValue]       No data value
+ * @param      {boolean}         [options.useTerrainRGBElevation] Decode Terrain-RGB pixels
  * @param      {number}          [options.zmin]   The minimum elevation value after which it will be clamped
  * @param      {number}          [options.zmax]   The maximum elevation value after which it will be clamped
  * @returns     {object}  The minimum and maximum elevation.
  */
 export function computeMinMaxElevation(texture, pitch, options) {
+    if (options.useTerrainRGBElevation) {
+        return computeTerrainRGBMinMax(texture, pitch, options);
+    }
+
     const { width, height, data } = texture.image;
     if (!data) {
         // Return null values means there's no elevation values.

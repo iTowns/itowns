@@ -4,6 +4,7 @@ import LayerUpdateState from 'Layer/LayerUpdateState';
 import { nextLevelToFetch } from 'Layer/LayerUpdateStrategy';
 import handlingError from 'Process/handlerNodeError';
 import { checkNodeElevationTextureValidity, insertSignificantValuesFromParent, computeMinMaxElevation } from 'Parser/XbilParser';
+import { TERRAIN_RGB_MIN_ELEVATION, TERRAIN_RGB_MAX_ELEVATION } from 'Utils/DEMUtils';
 
 export const EMPTY_TEXTURE_ZOOM = -1;
 
@@ -277,8 +278,8 @@ export class RasterElevationTile extends RasterTile {
         // Define elevation properties
         if (layer.useRgbaTextureElevation) {
             defaultEle.mode = ELEVATION_MODES.RGBA;
-            defaultEle.zmax = 5000;
-            throw new Error('Restore this feature');
+        } else if (layer.useTerrainRGBElevation) {
+            defaultEle.mode = ELEVATION_MODES.TERRAIN_RGB;
         } else if (layer.useColorTextureElevation) {
             this.scaleFactor = layer.colorTextureElevationMaxZ - layer.colorTextureElevationMinZ;
             defaultEle.mode = ELEVATION_MODES.COLOR;
@@ -293,6 +294,12 @@ export class RasterElevationTile extends RasterTile {
         this.mode = layer.mode ?? defaultEle.mode;
         this.zmin = layer.zmin ?? defaultEle.zmin;
         this.zmax = layer.zmax ?? defaultEle.zmax;
+
+        if (layer.useTerrainRGBElevation) {
+            // Conservative bounds until the first texture is loaded.
+            this.min = Math.max(this.zmin, TERRAIN_RGB_MIN_ELEVATION);
+            this.max = Math.min(this.zmax, TERRAIN_RGB_MAX_ELEVATION);
+        }
 
         layer.addEventListener('scale-property-changed', this._handlerCBEvent);
     }
@@ -330,10 +337,12 @@ export class RasterElevationTile extends RasterTile {
             return;
         }
         const currentLevel = this.level;
+        const previousMin = this.min;
+        const previousMax = this.max;
         this.replaceNoDataValueFromTexture(anyValidTexture);
         super.setTextures(textures);
         this.updateMinMaxElevation();
-        if (currentLevel !== this.level) {
+        if (currentLevel !== this.level || previousMin !== this.min || previousMax !== this.max) {
             this.dispatchEvent({ type: 'rasterElevationLevelChanged', node: this });
         }
     }
@@ -348,6 +357,7 @@ export class RasterElevationTile extends RasterTile {
                     noDataValue: this.layer.noDataValue,
                     zmin: this.layer.zmin,
                     zmax: this.layer.zmax,
+                    useTerrainRGBElevation: this.layer.useTerrainRGBElevation,
                 });
             if (this.min != min || this.max != max) {
                 this.min = isNaN(min) ? this.min : min;
