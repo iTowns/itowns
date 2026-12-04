@@ -67,20 +67,29 @@ class RasterLayer extends Layer {
     update(context, layer, node) {
         const raster = node.material.getTile(this.id) || this.addRasterTile(node);
 
+        // A tile being subdivided is about to be replaced by its children:
+        // it keeps the data inherited from its parent instead of loading its own.
         if (layer.visible && !layer.frozen && node.visible && node.material.visible &&
-            !raster.state.hasFinished()) {
+            !node.pendingSubdivision && !raster.state.hasFinished()) {
             return raster.load(node, context.view)
                 .then(() => (node.material.layersNeedUpdate = true));
         }
     }
 
+    /**
+     * Creates the raster of this layer on a node, initialized from the raster
+     * of its parent node.
+     *
+     * @param {TileMesh} node - The node receiving the raster.
+     * @returns {RasterTile} The raster added to the node material.
+     */
     addRasterTile(node) {
         const tiles = node.getExtentsByProjection(this.crs);
 
         const rasterTile = new this.rasterTile(this, tiles);
 
         if (!this.noTextureParentOutsideLimit || tiles.some(t => this.source.hasData(t))) {
-            rasterTile.initFromParent(this.getRasterTileParent(node));
+            rasterTile.initFromParent(node.parent.material?.getTile(this.id));
         }
 
         node.material.addRasterTile(rasterTile);
@@ -98,8 +107,6 @@ class RasterLayer extends Layer {
     removeRasterTile(node) {
         node.material.removeTile(this.id);
     }
-
-    onNodeCreated() {}
 }
 
 export default RasterLayer;

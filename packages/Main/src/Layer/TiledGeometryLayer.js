@@ -163,7 +163,6 @@ class TiledGeometryLayer extends GeometryLayer {
 
         this._promises.push(Promise.all(promises).then((level0s) => {
             this.level0Nodes = level0s;
-            this.object3d.add(...level0s);
             this.object3d.updateMatrixWorld();
         }));
     }
@@ -339,7 +338,9 @@ class TiledGeometryLayer extends GeometryLayer {
     convert(requester, extent) {
         const tileMesh = convertToTile.convert(requester, extent, this);
         tileMesh.material.renderTargetCache = this.renderTargetCache;
-        this.attachedLayers.forEach(layer => layer.onNodeCreated && layer.onNodeCreated(tileMesh));
+        // Linked before onNodeCreated so attached layers can inherit from tileMesh.parent.
+        // Root tiles have no requester: they are linked to the layer object3d.
+        (requester ?? this.object3d).add(tileMesh);
         return tileMesh;
     }
 
@@ -384,7 +385,6 @@ class TiledGeometryLayer extends GeometryLayer {
                 if (node.parent) {
                     node.extent.subdivision().forEach((extent) => {
                         const child = this.convert(node, extent);
-                        node.add(child);
                         child.updateMatrixWorld(true);
                     });
                 }

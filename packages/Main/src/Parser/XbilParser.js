@@ -1,31 +1,8 @@
-import { readTextureValueWithBilinearFiltering } from 'Utils/DEMUtils';
-
-function minMax4Corners(texture, pitch, options) {
-    const u = pitch.x;
-    const v = pitch.y;
-    const w = pitch.z;
-    const z = [
-        readTextureValueWithBilinearFiltering(options, texture, u, v),
-        readTextureValueWithBilinearFiltering(options, texture, u + w, v),
-        readTextureValueWithBilinearFiltering(options, texture, u + w, v + w),
-        readTextureValueWithBilinearFiltering(options, texture, u, v + w),
-    ].filter(val => val != undefined);
-
-    if (z.length) {
-        return { min: Math.min(...z), max: Math.max(...z) };
-    } else {
-        return {
-            min: Infinity,
-            max: -Infinity,
-        };
-    }
-}
-
 /**
  * Calculates the minimum maximum texture elevation with xbil data
  *
  * @param      {THREE.Texture}   texture                     The texture to parse
- * @param      {THREE.Vector4}   pitch                       The pitch,  restrict zone to parse
+ * @param      {THREE.Matrix3}   pitch                       The crop of the texture as a uv transform (origin at the south-west corner)
  * @param      {object}          options                     No data value and clamp values
  * @param      {number}          options.noDataValue         No data value
  * @param      {number}          [options.zmin]   The minimum elevation value after which it will be clamped
@@ -41,27 +18,23 @@ export function computeMinMaxElevation(texture, pitch, options) {
         return { min: null, max: null };
     }
 
-    // compute the minimum and maximum elevation on the 4 corners texture.
-    let { min, max } = minMax4Corners(texture, pitch, options);
+    const [scaleX, scaleY, offsetX, offsetY] =
+        [pitch.elements[0], pitch.elements[4], pitch.elements[6], pitch.elements[7]];
+    // Rows are stored from the north whereas the pitch origin is the south.
+    // A half texel margin covers the bilinear filtering on the crop borders.
+    const xMin = Math.max(0, Math.floor(offsetX * width - 0.5));
+    const xMax = Math.min(width - 1, Math.floor((offsetX + scaleX) * width - 0.5) + 1);
+    const yMin = Math.max(0, Math.floor((1 - offsetY - scaleY) * height - 0.5));
+    const yMax = Math.min(height - 1, Math.floor((1 - offsetY) * height - 0.5) + 1);
 
-    const sizeX = Math.floor(pitch.z * width);
-
-    if (sizeX > 2) {
-        const sizeY = Math.floor(pitch.z * height);
-        const xs = Math.floor(pitch.x * width);
-        const ys = Math.floor(pitch.y * height);
-        const inc = Math.max(Math.floor(sizeX / 32), 2);
-        const limX = ys + sizeY;
-        for (let y = ys; y < limX; y += inc) {
-            const pit = y * (width || 0);
-            let x = pit + xs;
-            const limX = x + sizeX;
-            for (x; x < limX; x += inc) {
-                const val = data[x];
-                if (val !== options.noDataValue) {
-                    max = Math.max(max, val);
-                    min = Math.min(min, val);
-                }
+    let min = Infinity;
+    let max = -Infinity;
+    for (let y = yMin; y <= yMax; y++) {
+        for (let x = xMin, i = y * width + xMin; x <= xMax; x++, i++) {
+            const val = data[i];
+            if (val !== options.noDataValue && Number.isFinite(val)) {
+                max = Math.max(max, val);
+                min = Math.min(min, val);
             }
         }
     }

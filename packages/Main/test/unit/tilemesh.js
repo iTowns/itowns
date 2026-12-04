@@ -8,6 +8,7 @@ import { prepareTileMesh } from 'Core/Prefab/TileBuilder';
 import OBB from 'Renderer/OBB';
 import ElevationLayer from 'Layer/ElevationLayer';
 import { LayeredMaterial } from 'Renderer/LayeredMaterial';
+import { RasterElevationTile } from 'Renderer/RasterTile';
 
 // It is relatively long to create TileMesh on the go (in term of code), so we
 // emulate a fake one with the necessary informations in it.
@@ -175,6 +176,26 @@ describe('TileMesh', function () {
         assert.equal(tileMesh.obb.z.max, max);
     });
 
+    it('setBBoxZ keeps current bounds when no elevation texture is loaded', () => {
+        const tileMesh = new TileMesh(geom, new LayeredMaterial(), planarlayer, tile.toExtent('EPSG:3857'), 0);
+        tileMesh.obb.updateZ({ min: 5, max: 50, scale: 2 });
+
+        tileMesh.setBBoxZ();
+        assert.deepEqual([tileMesh.obb.z.min, tileMesh.obb.z.max, tileMesh.obb.z.scale], [5, 50, 2]);
+
+        tileMesh.setBBoxZ({ scale: 3 });
+        assert.deepEqual([tileMesh.obb.z.min, tileMesh.obb.z.max, tileMesh.obb.z.scale], [5, 50, 3]);
+    });
+
+    it('addRasterTile keeps inherited bounds until its texture is loaded', () => {
+        const tileMesh = new TileMesh(geom, new LayeredMaterial(), planarlayer, tile.toExtent('EPSG:3857'), 0);
+        tileMesh.parent = {};
+        tileMesh.obb.updateZ({ min: 5, max: 50, scale: 2 });
+
+        elevationLayer.addRasterTile(tileMesh);
+        assert.deepEqual([tileMesh.obb.z.min, tileMesh.obb.z.max, tileMesh.obb.z.scale], [5, 50, 2]);
+    });
+
     it('RasterElevationTile throws error if ElevationLayer.useRgbaTextureElevation is true', () => {
         elevationLayer.useRgbaTextureElevation = true;
         const tileMesh = new TileMesh(geom, material, planarlayer, tile.toExtent('EPSG:3857'), 0);
@@ -205,7 +226,7 @@ describe('TileMesh', function () {
         material.removeTile(elevationLayer.id);
         const rasterNode = elevationLayer.addRasterTile(tileMesh);
         const texture = new THREE.Texture();
-        texture.extent = new Tile('EPSG:3857', 4, 10, 10);
+        texture.extent = new Tile('EPSG:3857', 5, 10, 10);
         texture.image = {
             width: 3,
             height: 3,
@@ -214,5 +235,33 @@ describe('TileMesh', function () {
         rasterNode.setTextures([texture], [new THREE.Vector3(0, 0, 1)]);
         assert.equal(rasterNode.min, 2.3);
         assert.equal(rasterNode.max, 14.5);
+    });
+
+    it('RasterElevationTile.initFromParent computes min and max on the child crop', () => {
+        const parentTile = new Tile('EPSG:3857', 4, 5, 5);
+        const childTile = new Tile('EPSG:3857', 5, 10, 10);
+        const size = 16;
+        const data = new Float32Array(size * size).fill(100);
+        const texelIndex = (u, v) => Math.floor((1 - v) * size) * size + Math.floor(u * size);
+        const { x: ox, y: oy, z: sx, w: sy } = childTile.offsetToParent(parentTile);
+        const childCenter = [ox + sx / 2, oy + sy / 2];
+        data[texelIndex(...childCenter)] = 150;
+        data[texelIndex(1 - childCenter[0], 1 - childCenter[1])] = 2000;
+
+        const texture = new THREE.Texture();
+        texture.extent = parentTile;
+        texture.image = { width: size, height: size, data };
+        const parentRaster = new RasterElevationTile(elevationLayer, [parentTile]);
+        parentRaster.setTextures([texture]);
+        assert.deepEqual([parentRaster.min, parentRaster.max], [100, 2000]);
+
+        const childRaster = new RasterElevationTile(elevationLayer, [childTile]);
+        let levelChanged = false;
+        childRaster.addEventListener('rasterElevationLevelChanged', () => { levelChanged = true; });
+        childRaster.initFromParent(parentRaster);
+
+        assert.equal(childRaster.level, parentTile.zoom);
+        assert.deepEqual([childRaster.min, childRaster.max], [100, 150]);
+        assert.ok(levelChanged);
     });
 });
