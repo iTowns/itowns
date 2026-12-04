@@ -3,7 +3,7 @@ import { ELEVATION_MODES } from 'Renderer/LayeredMaterial';
 import LayerUpdateState from 'Layer/LayerUpdateState';
 import { nextLevelToFetch } from 'Layer/LayerUpdateStrategy';
 import handlingError from 'Process/handlerNodeError';
-import { checkNodeElevationTextureValidity, insertSignificantValuesFromParent, computeMinMaxElevation } from 'Parser/XbilParser';
+import { insertSignificantValuesFromParent, computeMinMaxElevation } from 'Parser/XbilParser';
 
 export const EMPTY_TEXTURE_ZOOM = -1;
 
@@ -119,7 +119,7 @@ export class RasterTile extends THREE.EventDispatcher {
             const command = buildCommand(this, nextTiles, requester, view);
 
             return view.mainLoop.scheduler.execute(command).then((textures) => {
-                this.setTextures(textures);
+                this.setTextures(textures, requester);
 
                 if (nextLevelToFetch(this) == this.level) {
                     this.state.noMoreUpdatePossible();
@@ -324,13 +324,20 @@ export class RasterElevationTile extends RasterTile {
         }
     }
 
-    setTextures(textures) {
+    /**
+     * @param {THREE.Texture[]} textures - The new elevation textures.
+     * @param {TileMesh} [node] - The node owning this raster tile. Its other
+     * elevation layers are used to fill no-data values when this layer has no
+     * parent data yet.
+     */
+    setTextures(textures, node) {
         const anyValidTexture = textures.find(texture => texture != null);
         if (!anyValidTexture) {
             return;
         }
         const currentLevel = this.level;
-        this.replaceNoDataValueFromTexture(anyValidTexture);
+
+        this.replaceNoDataValueFromTexture(anyValidTexture, node);
         super.setTextures(textures);
         this.updateMinMaxElevation();
         if (currentLevel !== this.level) {
@@ -356,20 +363,40 @@ export class RasterElevationTile extends RasterTile {
         }
     }
 
-    replaceNoDataValueFromTexture(texture) {
+    replaceNoDataValueFromTexture(texture, node) {
         const nodatavalue = this.layer.noDataValue;
         if (nodatavalue == undefined) {
             return;
         }
-        // replace no data value with parent texture value or 0 (if no significant value found).
-        const parentTexture = this.textures.find(texture => texture != null);
+
+        // replace no data value with:
+        // - parent texture value
+        // - the data of the most detailed other elevation layer
+        // - 0 (if no significant value found).
+        const fallbackTextures = (node?.material?.elevationTiles ?? [])
+            .filter(t => t !== this && t.visible && t.hasData())
+            .sort((a, b) => b.level - a.level)
+            .flatMap(t => t.textures);
+
+        const parentTexture =
+            findValidTexture(this.textures, texture)
+            ?? findValidTexture(fallbackTextures, texture);
+
         const parentDataElevation = parentTexture && parentTexture.image && parentTexture.image.data;
         const dataElevation = texture.image && texture.image.data;
 
-        if (dataElevation && !checkNodeElevationTextureValidity(dataElevation, nodatavalue)) {
-            insertSignificantValuesFromParent(dataElevation, parentDataElevation && dataParent(texture, parentTexture, parentDataElevation, pitch), nodatavalue);
+        if (dataElevation) {
+            insertSignificantValuesFromParent(
+                dataElevation,
+                parentDataElevation && dataParent(texture, parentTexture, parentDataElevation, pitch),
+                nodatavalue,
+            );
         }
     }
+}
+
+function findValidTexture(textures, texture) {
+    return textures.find(t => t?.isTexture && texture.extent.isInside(t.extent));
 }
 
 function dataParent(texture, parentTexture, parentDataElevation, pitch) {
