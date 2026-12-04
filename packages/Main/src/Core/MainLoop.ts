@@ -8,10 +8,24 @@ import type Scheduler from './Scheduler/Scheduler';
 export const RENDERING_PAUSED = 0;
 export const RENDERING_SCHEDULED = 1;
 
+/* eslint-disable jsdoc/check-tag-names -- @typedef and @property are needed by jsdoc to generate the API documentation */
 /**
  * MainLoop's update events list that are fired using
- * {@link View#execFrameRequesters}.
+ * {@link View#execFrameRequesters}. They can be used as the `when` argument of
+ * {@link View#addFrameRequester} and {@link View#removeFrameRequester}.
+ *
+ * @typedef {object} MAIN_LOOP_EVENTS
+ *
+ * @property {string} UPDATE_START - Fired at the start of the update.
+ * @property {string} BEFORE_CAMERA_UPDATE - Fired before the camera update.
+ * @property {string} AFTER_CAMERA_UPDATE - Fired after the camera update.
+ * @property {string} BEFORE_LAYER_UPDATE - Fired before the layer update.
+ * @property {string} AFTER_LAYER_UPDATE - Fired after the layer update.
+ * @property {string} BEFORE_RENDER - Fired before the render.
+ * @property {string} AFTER_RENDER - Fired after the render.
+ * @property {string} UPDATE_END - Fired at the end of the update.
  */
+/* eslint-enable jsdoc/check-tag-names */
 export const MAIN_LOOP_EVENTS = {
     /** Fired at the start of the update */
     UPDATE_START: 'update_start' as const,

@@ -7,6 +7,7 @@
         "navigation": {
             "Base": [
                 "CACHE_POLICIES",
+                "MAIN_LOOP_EVENTS",
                 "Scheduler",
                 "TileMesh",
                 "Feature",
