@@ -6,8 +6,8 @@ See the [node website](https://nodejs.org) to install node and npm.
 ## Coding rules
 
 * Search and use existing methods to avoid duplicate code
-* Avoid instanciation `class/object` in method (optimization with the garbage collector)
-* Give explicite name to constants
+* Avoid instantiation `class/object` in method (optimization with the garbage collector)
+* Give explicit name to constants
 * Avoid duplicate code and encapsulate to simplify
 * For performance reasons, update objects only when needed
 * Don't add dead code
@@ -41,7 +41,7 @@ The roadmap is to divide the `Main` sub-module into independent functionalities.
 The final structure is exposed in this (page)[https://github.com/iTowns/itowns/issues/2414]. 
 
 * `Geographic` (public): The geographic package provides utilities for handling coordinates, ellipsoids, extents and rotations across different coordinate systems;
-* `Main` (public): all featues that haven't yet been moved to sub-module;
+* `Main` (public): all features that haven't yet been moved to sub-module;
 * `Debug` (private, for the moment): iTowns debugging utilities;
 * `Widgets` (private, for the moment): Graphic user interface for iTowns;
 
@@ -69,7 +69,7 @@ Or you can download it manually, and then:
 * then use the env var `CHROME` to tell itowns/mocha/puppeteer what Chrome app
   it should use: `CHROME=/opt/google/chrome-beta/chrome npm run test-examples`
 
-Then tests can be run with five differents methods:
+Then tests can be run with five different methods:
 * `npm run test`: build and run all tests in iTowns (the one used by github action)
 * `npm run test-dev`: build in development mode and run all tests in iTowns (to get more messages)
 * `npm run test-unit`: run unit tests only

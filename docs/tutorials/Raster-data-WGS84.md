@@ -92,7 +92,7 @@ To declare this source, three elements are needed :
 - a `name`, used to build the URL for each image
 - a `tileMatrixSet`, for the same purpose
 
-A `format` is alse specified in our case, as we are looking for jpeg images.
+A `format` is also specified in our case, as we are looking for jpeg images.
 
 Once the source is defined, we need to add it to a layer. We want to create and add a layer containing images, 
 `{@link ColorLayer}` is the right layer type to display raster images. `{@link ColorLayer}`, only needs an `id` of the 
