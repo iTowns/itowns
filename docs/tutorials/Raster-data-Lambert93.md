@@ -157,7 +157,7 @@ const layerDEM = new itowns.ElevationLayer('DEM', { source: sourceDEM });
 view.addLayer(layerDEM);
 ```
 
-The result is shown bellow. 
+The result is shown below. 
 The camera has been zoomed in to get a more precise rendering of the elevation variations, which are not very important on the extent we chose to display.
 
 ![dem layer](images/Raster-data-Lambert93-4.png)
@@ -165,7 +165,7 @@ The camera has been zoomed in to get a more precise rendering of the elevation v
 ## Result
 
 With this tutorial, we have learnt how to use iTowns `ColorLayer` and an `ElevationLayer` to display data in a local conic projection. 
-The code that is shown bellow sums up all the steps it took to do so.
+The code that is shown below sums up all the steps it took to do so.
 
 ```html
 <!DOCTYPE html>

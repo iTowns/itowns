@@ -37,7 +37,7 @@ Pull requests for small features and bug fixes can generally just be opened dire
 
 ### Pull Request Guidelines
 
-Code quality matters. Here are some advices to read before submitting a Pull
+Code quality matters. Here are some advice to read before submitting a Pull
 Request.
 
 * Verify your code passes the linter and tests (`npm run test`). See the
