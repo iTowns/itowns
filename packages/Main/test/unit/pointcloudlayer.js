@@ -479,6 +479,28 @@ describe('PointCloudLayer', function () {
             layer.postUpdate();
             assert.ok(texture.version > version, 'Expected texture to be uploaded');
         });
+
+        it('sets up adaptive size callbacks only while the adaptive size mode is active', function () {
+            layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.VALUE });
+            layer.root = createNode({ numPoints: 100, sse: 1 });
+            layer.root.voxelOBB = layer.root.clampOBB;
+            const pts = new THREE.Points();
+            pts.userData.node = layer.root;
+            layer.group.add(pts);
+            const defaultCallback = THREE.Object3D.prototype.onBeforeRender;
+
+            layer.postUpdate();
+            assert.strictEqual(pts.onBeforeRender, defaultCallback);
+
+            layer.material.sizeMode = PNTS_SIZE_MODE.ADAPTIVE;
+            layer.postUpdate();
+            assert.notStrictEqual(pts.onBeforeRender, defaultCallback);
+
+            layer.material.sizeMode = PNTS_SIZE_MODE.ATTENUATED;
+            layer.postUpdate();
+            assert.strictEqual(pts.onBeforeRender, defaultCallback);
+            assert.strictEqual(layer._visibilityTextureData, undefined);
+        });
     });
 
     describe('Unexpected behavior', function () {
