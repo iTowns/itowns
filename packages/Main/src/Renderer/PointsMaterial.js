@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import PointsVS from 'Renderer/Shader/PointsVS.glsl';
 import PointsFS from 'Renderer/Shader/PointsFS.glsl';
 import CommonMaterial from 'Renderer/CommonMaterial';
-import { createContext2D } from 'Utils/CanvasUtils';
 import Gradients from 'Utils/Gradients';
+import generateGradientTexture from 'Utils/GradientTexture';
 
 export const PNTS_MODE = {
     COLOR: 0,
@@ -77,37 +77,6 @@ const DiscreteScheme = {
         DEFAULT: { visible: true, name: 'default', color: white, opacity: 1.0 },
     },
 };
-
-// Taken from Potree. Copyright (c) 2011-2020, Markus Schütz All rights reserved.
-// https://github.com/potree/potree/blob/develop/src/materials/PointCloudMaterial.js
-function generateGradientTexture(gradient) {
-    const size = 64;
-
-    // create canvas
-    const context = createContext2D(size, size);
-
-    // draw gradient
-    context.rect(0, 0, size, size);
-    const ctxGradient = context.createLinearGradient(0, 0, size, size);
-
-    for (let i = 0; i < gradient.length; i++) {
-        const step = gradient[i];
-
-        ctxGradient.addColorStop(step[0], `#${step[1].getHexString()}`);
-    }
-
-    context.fillStyle = ctxGradient;
-    context.fill();
-
-    const texture = new THREE.CanvasTexture(context.canvas);
-    texture.needsUpdate = true;
-
-    texture.minFilter = THREE.LinearFilter;
-    texture.wrap = THREE.RepeatWrapping;
-    texture.repeat = 2;
-
-    return texture;
-}
 
 function recomputeTexture(scheme, texture, nbClass) {
     const data = texture.image.data;
