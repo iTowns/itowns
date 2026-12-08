@@ -1,121 +1,168 @@
 import * as THREE from 'three';
+import { Extent } from '@itowns/geographic';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RasterTile } from './RasterTile';
+import {
+    materialUnit,
+    materialMercatorToWGS84,
+    materialMercatorToWGS84Optimized } from './GeographicTransformMaterials';
 
-// shader for copying a 2D texture to a framebuffer
-const copyTextureShader = {
-    vertexShader: `
-        varying vec2 vUv;
-        void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+declare module 'three' {
+    interface Texture {
+        extent: Extent | null | undefined;
+    }
+}
+
+const getGeographicTransformMaterial =
+    (input: string, outputExtent: Extent | null | undefined) => {
+        if (!outputExtent || input == outputExtent.crs) {
+            return materialUnit;
         }
-    `,
-    fragmentShader: `
-        precision highp float;
-        uniform sampler2D sourceTexture;
-        varying vec2 vUv;
-        void main() {
-            gl_FragColor = texture2D(sourceTexture, vUv);
+        if (input == 'EPSG:3857' && outputExtent.crs == 'EPSG:4326') {
+            // todo could computed with the size texture
+            if (outputExtent.planarDimensions().x < 0.01) {
+                return materialMercatorToWGS84Optimized;
+            } else {
+                return materialMercatorToWGS84;
+            }
         }
-    `,
-};
 
-let material: THREE.ShaderMaterial | null = null;
-let quad: THREE.Mesh | null = null;
-const quadCam: THREE.OrthographicCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-/**
- * Initializes a THREE.WebGLArrayRenderTarget with immutable storage
- * and populates its layers.
- * Returns the populated render target so callers can own/dispose it.
- *
- * @param width - The width of each layer in the DataArrayTexture.
- * @param height - The height of each layer in the DataArrayTexture.
- * @param count - The total number of layers the DataArrayTexture should have.
- * @param tiles - An array of RasterTile objects, each containing textures.
- * @param max - The maximum allowed number of layers for the DataArrayTexture.
- * @param renderer - The renderer used to render the texture.
- * @returns The constructed render target, or null
- */
-export function makeDataArrayRenderTarget(
-    width: number,
-    height: number,
-    count: number,
-    tiles: RasterTile[],
-    max: number,
-    renderer: THREE.WebGLRenderer,
-): THREE.WebGLArrayRenderTarget | null {
-    if (count === 0) { return null; }
+        // eslint-disable-next-line no-console
+        console.log('No Geographic Transform Material');
+    };
 
-    // The render target's internal framebuffer will be used to attach layers.
-    const renderTarget = new THREE.WebGLArrayRenderTarget(width, height, count, {
-        depthBuffer: false, // No depth buffer needed for simple 2D texture copy
-    });
-    const arrayTexture = renderTarget.texture;
+const TRANSPARENT_CLEAR_COLOR = 0x000000;
+const viewClearColor = new THREE.Color();
 
-    // Set up the quad for rendering
-    if (!quad) {
-        const geometry = new THREE.PlaneGeometry(2, 2);
-        material = new THREE.ShaderMaterial({
-            uniforms: {
-                // This uniform will be updated with each source 2D texture
-                sourceTexture: { value: null },
-            },
-            vertexShader: copyTextureShader.vertexShader,
-            fragmentShader: copyTextureShader.fragmentShader,
+function createScratchTarget(width: number, height: number) {
+    return new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
+}
+
+// The composite must not depend on the view background (set by
+// the sky): areas without imagery show the tile base color.
+function clearTransparent(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
+    renderer.setRenderTarget(target);
+    renderer.getClearColor(viewClearColor);
+    const viewClearAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(TRANSPARENT_CLEAR_COLOR, 0);
+    renderer.clear();
+    renderer.setClearColor(viewClearColor, viewClearAlpha);
+}
+
+// Projects a single raster on the output extent into the bound render target.
+class GeographicProjectionPass {
+    tile: RasterTile | null = null;
+    /** Extent of the tile being composed, independent of the buffer written. */
+    outputExtent: Extent | null | undefined = null;
+    opacity = 1;
+    _fsQuad = new FullScreenQuad();
+
+    render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget) {
+        const tile = this.tile;
+        if (!tile) {
+            return;
+        }
+        const material = getGeographicTransformMaterial(tile.layer.crs, this.outputExtent);
+        if (!material) {
+            return;
+        }
+
+        renderer.setRenderTarget(writeBuffer);
+        material.setOutputExtent(this.outputExtent);
+        material.setOpacity(this.opacity);
+        this._fsQuad.material = material;
+
+        tile.textures.forEach((texture) => {
+            if (texture) {
+                material.setTexture(texture);
+                this._fsQuad.render(renderer);
+            }
         });
-        quad = new THREE.Mesh(geometry, material);
+    }
+}
+
+const geographicProjectionPass = new GeographicProjectionPass();
+
+const TILE_TARGET_SIZE = 256;
+
+// Raster of a color layer with a custom pass: its projection, then the output of its pass.
+const layerSourceTarget = createScratchTarget(TILE_TARGET_SIZE, TILE_TARGET_SIZE);
+const layerPassTarget = createScratchTarget(TILE_TARGET_SIZE, TILE_TARGET_SIZE);
+// Accumulation of the layers of a tile when the tile pass is applied.
+const composedTarget = createScratchTarget(TILE_TARGET_SIZE, TILE_TARGET_SIZE);
+
+// Raster tile standing for the output of a custom pass, on the output extent.
+const rasterTileFinalLayer = Object.assign(new THREE.EventDispatcher(), { crs: '', opacity: 1 });
+const rasterTileFinal = new RasterTile(rasterTileFinalLayer as never, []);
+rasterTileFinal.textures = [layerPassTarget.texture];
+layerPassTarget.texture.premultiplyAlpha = true;
+
+// Projects the raster of a color layer into the destination, blended with its opacity.
+// An enabled custom pass is applied at the end: the raster is projected into a
+// scratch target, the pass renders it into another, then that is blended into the destination.
+function projectLayer(
+    renderer: THREE.WebGLRenderer,
+    raster: RasterTile,
+    destination: THREE.WebGLRenderTarget,
+    customPass?: Pass | null,
+) {
+    geographicProjectionPass.tile = raster;
+
+    if (!customPass?.enabled) {
+        geographicProjectionPass.opacity = raster.opacity;
+        geographicProjectionPass.render(renderer, destination);
+        return;
     }
 
-    // Store renderer state and temporarily disable VR
-    const previousRenderTarget = renderer.getRenderTarget();
-    const gl = renderer.getContext();
-    const glViewport = gl.getParameter(gl.VIEWPORT);
+    clearTransparent(renderer, layerSourceTarget);
+    geographicProjectionPass.opacity = 1;
+    geographicProjectionPass.render(renderer, layerSourceTarget);
+
+    customPass.render(renderer, layerPassTarget, layerSourceTarget, 0, false);
+
+    rasterTileFinalLayer.opacity = raster.opacity;
+    projectLayer(renderer, rasterTileFinal, destination, null);
+}
+
+/**
+ * Composes the color textures of a tile into its render target, then applies
+ * the tile pass when enabled. Rasters are drawn in layer order: a raster whose
+ * layer has an enabled custom pass is transformed before being blended.
+ *
+ * @param renderTarget - The render target of the tile.
+ * @param tiles - The visible color rasters of the tile, in drawing order.
+ * @param renderer - The renderer.
+ * @param tilePass - Optional pass applied to the composed imagery of the tile.
+ */
+export function drawMap(
+    renderTarget: THREE.WebGLRenderTarget,
+    tiles: RasterTile[],
+    renderer: THREE.WebGLRenderer,
+    tilePass?: Pass | null,
+): undefined {
+    geographicProjectionPass.outputExtent = renderTarget.texture.extent;
+    layerPassTarget.texture.extent = renderTarget.texture.extent;
+    rasterTileFinalLayer.crs = renderTarget.texture.extent?.crs ?? '';
+
     const wasVREnabled = renderer.xr.enabled;
     if (wasVREnabled) { renderer.xr.enabled = false; }
+    const currentRenderTarget = renderer.getRenderTarget();
 
-    // loop through each tile and its textures
-    // to render them into DataArrayTexture layers
-    let currentLayerIndex = 0;
-
-    let setTexture = false;
-
-    for (const tile of tiles) {
-        for (
-            let i = 0;
-            i < tile.textures.length && currentLayerIndex < max;
-            ++i, ++currentLayerIndex
-        ) {
-            const texture = tile.textures[i];
-            if (!texture?.isTexture) { continue; }
-
-            // Set the current source 2D texture on the quad's material
-            (material as THREE.ShaderMaterial).uniforms.sourceTexture.value = texture;
-
-            if (!setTexture) {
-                // Set parameters from the first valid texture
-                arrayTexture.magFilter = texture.magFilter;
-                arrayTexture.minFilter = texture.minFilter;
-                arrayTexture.wrapS = texture.wrapS;
-                arrayTexture.wrapT = texture.wrapT;
-                arrayTexture.format = texture.format;
-                arrayTexture.type = texture.type;
-                arrayTexture.internalFormat = texture.internalFormat;
-                arrayTexture.anisotropy = texture.anisotropy;
-                arrayTexture.premultiplyAlpha = texture.premultiplyAlpha;
-                setTexture = true;
-            }
-
-            // render this source texture into the current layer
-            renderer.setRenderTarget(renderTarget, currentLayerIndex);
-            renderer.render(quad, quadCam);
-        }
+    let destination = renderTarget;
+    const activeTilePass = tilePass?.enabled ? tilePass : null;
+    if (activeTilePass) {
+        destination = composedTarget;
     }
 
-    // Restore renderer state
-    renderer.setRenderTarget(previousRenderTarget);
-    // renderer.setViewport is not enough to update internal GL state
-    gl.viewport(glViewport[0], glViewport[1], glViewport[2], glViewport[3]);
-    if (wasVREnabled) { renderer.xr.enabled = true; }
+    clearTransparent(renderer, destination);
+    tiles.forEach(tile => projectLayer(renderer, tile, destination, tile.customPass));
 
-    return renderTarget;
+    if (activeTilePass) {
+        activeTilePass.render(renderer, renderTarget, destination, 0, false);
+    }
+
+    renderer.setRenderTarget(currentRenderTarget);
+    if (wasVREnabled) { renderer.xr.enabled = true; }
 }
+
+

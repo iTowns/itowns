@@ -118,8 +118,16 @@ class ElevationLayer extends RasterLayer {
     addRasterTile(node) {
         const rasterElevationTile = super.addRasterTile(node);
 
+        const updateBBox = () => node.setBBoxZ();
+
+        this.addEventListener('scale-property-changed', updateBBox);
+
+        node.addEventListener('dispose', () => {
+            this.removeEventListener('scale-property-changed', updateBBox);
+        });
+
         // listen elevation updating
-        rasterElevationTile.addEventListener('rasterElevationLevelChanged', () => node.setBBoxZ());
+        rasterElevationTile.addEventListener('rasterElevationLevelChanged', updateBBox);
 
         node.setBBoxZ();
 
@@ -129,16 +137,6 @@ class ElevationLayer extends RasterLayer {
     removeRasterTile(node) {
         super.removeRasterTile(node);
         node.setBBoxZ();
-    }
-
-    onNodeCreated(node) {
-        const updateBBox = () => node.setBBoxZ();
-
-        this.addEventListener('scale-property-changed', updateBBox);
-
-        node.addEventListener('dispose', () => {
-            this.removeEventListener('scale-property-changed', updateBBox);
-        });
     }
 }
 

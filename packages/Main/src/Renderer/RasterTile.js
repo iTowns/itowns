@@ -74,14 +74,9 @@ export class RasterTile extends THREE.EventDispatcher {
     constructor(layer, tiles) {
         super();
         this.layer = layer;
-        this.crs = layer.parent.tileMatrixSets.indexOf(layer.crs);
-        if (this.crs == -1) {
-            console.error('Unknown crs:', layer.crs);
-        }
-
         this.textures = [];
         this.tiles = tiles;
-        this.offsetScales = [];
+        this.mapTransforms = [];
         this.level = EMPTY_TEXTURE_ZOOM;
         this.needsUpdate = false;
         this.state = new LayerUpdateState();
@@ -102,6 +97,10 @@ export class RasterTile extends THREE.EventDispatcher {
 
     get visible() {
         return this.layer.visible;
+    }
+
+    get customPass() {
+        return this.layer.customPass;
     }
 
     get maxLevel() {
@@ -146,28 +145,28 @@ export class RasterTile extends THREE.EventDispatcher {
         return targetLevel - currentLevel;
     }
 
+    /**
+     * Initializes this raster with the best textures of its parent raster,
+     * cropped to its own extents.
+     *
+     * @param {RasterTile} [parent] The raster of the parent tile to inherit from.
+     */
     initFromParent(parent) {
-        if (parent && parent.level > this.level) {
-            let index = 0;
-            const sortedParentTextures = this.sortBestParentTextures(parent.textures);
-            for (const childExtent of this.tiles) {
-                const matchingParentTexture = sortedParentTextures
-                    .find(parentTexture => parentTexture && childExtent.isInside(parentTexture.extent));
-                if (matchingParentTexture) {
-                    this.setTexture(index++, matchingParentTexture,
-                        childExtent.offsetToParent(matchingParentTexture.extent));
-                }
-            }
+        if (!parent || parent.level <= this.level) {
+            return;
+        }
 
-            if (nextLevelToFetch(this) == this.level) {
-                this.state.noMoreUpdatePossible();
+        const sortedParentTextures = this.sortBestParentTextures(parent.textures.filter(Boolean));
+        this.tiles.forEach((childTile, index) => {
+            const parentTexture = sortedParentTextures
+                .find(texture => texture.extent && childTile.isInside(texture.extent));
+            if (parentTexture) {
+                this.setTexture(index, parentTexture, childTile.transformToParent(parentTexture.extent));
             }
+        });
 
-            if (__DEBUG__) {
-                if (index != this.tiles.length) {
-                    console.error(`non-coherent result ${index} vs ${this.tiles.length}.`, this.tiles);
-                }
-            }
+        if (nextLevelToFetch(this) <= this.level) {
+            this.state.noMoreUpdatePossible();
         }
     }
 
@@ -208,7 +207,7 @@ export class RasterTile extends THREE.EventDispatcher {
         // Dispose all textures
         this.disposeAtIndexes(this.textures.keys());
         this.textures = [];
-        this.offsetScales = [];
+        this.mapTransforms = [];
         this.level = EMPTY_TEXTURE_ZOOM;
     }
 
@@ -222,11 +221,11 @@ export class RasterTile extends THREE.EventDispatcher {
         this.needsUpdate = true;
     }
 
-    setTexture(index, texture, offsetScale) {
+    setTexture(index, texture, mapTransform) {
         if (texture && this.shouldWriteTextureAtIndex(index, texture)) {
             this.level = texture.extent ? texture.extent.zoom : this.level;
             this.textures[index] = texture;
-            this.offsetScales[index] = offsetScale;
+            this.mapTransforms[index] = mapTransform;
             this.needsUpdate = true;
             return texture;
         }
@@ -236,7 +235,7 @@ export class RasterTile extends THREE.EventDispatcher {
         this.disposeRedrawnTextures(textures);
         for (let i = 0, il = textures.length; i < il; ++i) {
             if (textures[i]) {
-                this.setTexture(i, textures[i], this.tiles[i].offsetToParent(textures[i].extent));
+                this.setTexture(i, textures[i], this.tiles[i].transformToParent(textures[i].extent));
             }
         }
     }
@@ -244,18 +243,6 @@ export class RasterTile extends THREE.EventDispatcher {
     shouldWriteTextureAtIndex(index, texture) {
         // Do not apply noData texture if current texture is valid
         return !this.textures[index] || (texture && texture.isTexture);
-    }
-}
-
-export class RasterColorTile extends RasterTile {
-    get effect_type() {
-        return this.layer.effect_type;
-    }
-    get effect_parameter() {
-        return this.layer.effect_parameter;
-    }
-    get transparent() {
-        return this.layer.transparent;
     }
 }
 
@@ -345,20 +332,30 @@ export class RasterElevationTile extends RasterTile {
         }
     }
 
+    /**
+     * @param {Layer} layer The elevation layer providing noDataValue, zmin and zmax.
+     * @param {THREE.Texture} texture The parent elevation texture.
+     * @param {THREE.Matrix3} mapTransform The crop of the texture to parse.
+     * @returns {{min: number, max: number}} The minimum and maximum elevation.
+     */
+    static updateMinMaxElevation(layer, texture, mapTransform) {
+        return computeMinMaxElevation(texture, mapTransform, {
+            noDataValue: layer.noDataValue,
+            zmin: layer.zmin,
+            zmax: layer.zmax,
+        });
+    }
+
     updateMinMaxElevation() {
         const firstValidIndex = this.textures.findIndex(texture => texture?.isTexture);
         if (firstValidIndex !== -1 && !this.layer.useColorTextureElevation) {
-            const { min, max } = computeMinMaxElevation(
+            const { min, max } = RasterElevationTile.updateMinMaxElevation(
+                this.layer,
                 this.textures[firstValidIndex],
-                this.offsetScales[firstValidIndex],
-                {
-                    noDataValue: this.layer.noDataValue,
-                    zmin: this.layer.zmin,
-                    zmax: this.layer.zmax,
-                });
+                this.mapTransforms[firstValidIndex]);
             if (this.min != min || this.max != max) {
-                this.min = isNaN(min) ? this.min : min;
-                this.max = isNaN(max) ? this.max : max;
+                this.min = Number.isFinite(min) ? min : this.min;
+                this.max = Number.isFinite(max) ? max : this.max;
             }
         }
     }
