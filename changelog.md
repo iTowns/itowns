@@ -1,3 +1,52 @@
+<a name="2.47.1-next.0"></a>
+## [2.47.1-next.0](https://github.com/iTowns/itowns/compare/v2.47.0...v2.47.1-next.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **3dtiles:** bump 3d-tiles-renderer to 0.5.3 ([81ab07c](https://github.com/iTowns/itowns/commit/81ab07c))
+* **CopcExample:** change default stylization for SoFI Stadium dataset and replace Millsite by Trestle Bridge ([23b22b2](https://github.com/iTowns/itowns/commit/23b22b2))
+* **ElevationLayer:** remove getParentTile in children ([de41365](https://github.com/iTowns/itowns/commit/de41365))
+* **ElevationTile:** gestion of nodata in extent borders ([d3bbd60](https://github.com/iTowns/itowns/commit/d3bbd60))
+* **example:** copc_simple_loader -> regression linked to PR[#2856](https://github.com/iTowns/itowns/issues/2856) rebase ([20ad0b2](https://github.com/iTowns/itowns/commit/20ad0b2))
+* **GeometryLayer:** clear tile update state and links on delete ([588cee8](https://github.com/iTowns/itowns/commit/588cee8)), closes [#2801](https://github.com/iTowns/itowns/issues/2801)
+* **GlobeView:** enable sunlight and forced daytime by default ([bfe7f0e](https://github.com/iTowns/itowns/commit/bfe7f0e))
+* **OGC3DTilesLayer:** keep existing normals instead of recomputing them ([082eda8](https://github.com/iTowns/itowns/commit/082eda8))
+* **OGC3DTilesLayer:** update tiles renderer resolution on view resize ([6527c75](https://github.com/iTowns/itowns/commit/6527c75))
+* **PointCloudExamples:** replace voxelOBB by clampOBB ([db24965](https://github.com/iTowns/itowns/commit/db24965))
+* **PointCloud:** fix drag and drop exemple ([a7ff7c7](https://github.com/iTowns/itowns/commit/a7ff7c7))
+* **pointcloud:** fix point cloud performance issue ([108ef7f](https://github.com/iTowns/itowns/commit/108ef7f))
+* **PointCloudLayer:** adaptativeSize and VPC ([0146a39](https://github.com/iTowns/itowns/commit/0146a39))
+* **rendering:** allow rendering shadows without realistic lighting ([1162e5d](https://github.com/iTowns/itowns/commit/1162e5d))
+* **test:** issues from refactoring and rebasing ([bbfe227](https://github.com/iTowns/itowns/commit/bbfe227))
+* **VpcExample:** add default hierarchy for copc rootNode ([d56df01](https://github.com/iTowns/itowns/commit/d56df01))
+
+
+### Code Refactoring
+
+* **LayeredMaterial:** use getCurrentElevationTile() when needed ([4e4d861](https://github.com/iTowns/itowns/commit/4e4d861))
+* **OGC3DTilesLayer:** remove per view cache and queues sharing ([6960a14](https://github.com/iTowns/itowns/commit/6960a14))
+* **PointCloudData:** remove crs property from PointCloudNode ([f53da95](https://github.com/iTowns/itowns/commit/f53da95))
+* **PointCloudLayer:** calculate sse only once per update on a node ([f0bcc4b](https://github.com/iTowns/itowns/commit/f0bcc4b))
+* **pointCloudNode:** move call of projOBB() to #PointCLoudLayer.update() ([c7252cd](https://github.com/iTowns/itowns/commit/c7252cd))
+* **PointCloudSource:** clean errors handling ([1f2371c](https://github.com/iTowns/itowns/commit/1f2371c))
+* **RasterTile:** simplify raster layer loading ([ca54584](https://github.com/iTowns/itowns/commit/ca54584))
+* **test:** consolidate functionnal tests ([3a24d45](https://github.com/iTowns/itowns/commit/3a24d45))
+
+
+### Workflow and chores
+
+* **integration:** trigger releases from release/** branches ([f334b25](https://github.com/iTowns/itowns/commit/f334b25))
+
+
+### Documentation
+
+* **PointCloudLayer:** fix documentation and crs ([6ec88ed](https://github.com/iTowns/itowns/commit/6ec88ed))
+
+
+### Others
+
+* F/fix documentation (#2870) ([d6ee354](https://github.com/iTowns/itowns/commit/d6ee354)), closes [#2870](https://github.com/iTowns/itowns/issues/2870)
 <a name="2.47.0"></a>
 # [2.47.0](https://github.com/iTowns/itowns/compare/v2.46.0...v2.47.0) (2026-12-08)
 
