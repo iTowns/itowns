@@ -1,9 +1,6 @@
 import * as THREE from 'three';
 import { Extent } from '@itowns/geographic';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { SavePass } from 'three/examples/jsm/postprocessing/SavePass.js';
-import { DotScreenPass } from 'three/examples/jsm/postprocessing/DotScreenPass.js';
 import { RasterTile } from './RasterTile';
 import {
     materialUnit,
@@ -37,131 +34,135 @@ const getGeographicTransformMaterial =
 const TRANSPARENT_CLEAR_COLOR = 0x000000;
 const viewClearColor = new THREE.Color();
 
-class GeographicProjectionPass extends Pass {
-    tiles: RasterTile[];
+function createScratchTarget(width: number, height: number) {
+    return new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
+}
+
+// The composite must not depend on the view background (set by
+// the sky): areas without imagery show the tile base color.
+function clearTransparent(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
+    renderer.setRenderTarget(target);
+    renderer.getClearColor(viewClearColor);
+    const viewClearAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(TRANSPARENT_CLEAR_COLOR, 0);
+    renderer.clear();
+    renderer.setClearColor(viewClearColor, viewClearAlpha);
+}
+
+// Projects a single raster on the output extent into the bound render target.
+class GeographicProjectionPass {
+    tile: RasterTile | null = null;
     /** Extent of the tile being composed, independent of the buffer written. */
-    outputExtent: Extent | null | undefined;
-    _fsQuad: FullScreenQuad;
-    clear: boolean;
-    constructor() {
-        super();
-        this._fsQuad = new FullScreenQuad();
-        this.tiles = [];
-        this.outputExtent = null;
-        this.clear = true;
-        this.needsSwap = true;
-    }
+    outputExtent: Extent | null | undefined = null;
+    opacity = 1;
+    _fsQuad = new FullScreenQuad();
 
     render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget) {
-        renderer.setRenderTarget(writeBuffer);
-
-        if (this.clear) {
-            // The composite must not depend on the view background (set by
-            // the sky): areas without imagery show the tile base color.
-            renderer.getClearColor(viewClearColor);
-            const viewClearAlpha = renderer.getClearAlpha();
-            renderer.setClearColor(TRANSPARENT_CLEAR_COLOR, 0);
-            renderer.clear();
-            renderer.setClearColor(viewClearColor, viewClearAlpha);
+        const tile = this.tile;
+        if (!tile) {
+            return;
+        }
+        const material = getGeographicTransformMaterial(tile.layer.crs, this.outputExtent);
+        if (!material) {
+            return;
         }
 
-        const outputExtent = this.outputExtent;
+        renderer.setRenderTarget(writeBuffer);
+        material.setOutputExtent(this.outputExtent);
+        material.setOpacity(this.opacity);
+        this._fsQuad.material = material;
 
-        this.tiles.forEach((tile) => {
-            const geographicTransformMaterial = getGeographicTransformMaterial(tile.layer.crs, outputExtent);
-            if (!geographicTransformMaterial) {
-                return;
+        tile.textures.forEach((texture) => {
+            if (texture) {
+                material.setTexture(texture);
+                this._fsQuad.render(renderer);
             }
-
-            geographicTransformMaterial.setOutputExtent(outputExtent);
-            geographicTransformMaterial.setOpacity(tile.opacity);
-            this._fsQuad.material = geographicTransformMaterial;
-
-            tile.textures.forEach((texture) => {
-                if (texture) {
-                    geographicTransformMaterial.setTexture(texture);
-                    this._fsQuad.render(renderer);
-                }
-            });
         });
-    }
-
-    dispose() {
-        this._fsQuad.dispose();
     }
 }
 
 const geographicProjectionPass = new GeographicProjectionPass();
 
-// Passes applied, in order, to the composited color imagery of every tile.
-// Disabled: set `enabled` to true to apply the effect.
-const dotScreenPass = new DotScreenPass(new THREE.Vector2(0, 0), 0.5, 0.8);
-dotScreenPass.enabled = false;
-export const compositionPasses: Pass[] = [dotScreenPass];
+const TILE_TARGET_SIZE = 256;
 
-// Copies the composer result into the tile render target. Never dispose it:
-// SavePass.dispose() would dispose the tile render target.
-let savePass: null | SavePass = null;
-let composer: null | EffectComposer = null;
+// Raster of a color layer with a custom pass: its projection, then the output of its pass.
+const layerSourceTarget = createScratchTarget(TILE_TARGET_SIZE, TILE_TARGET_SIZE);
+const layerPassTarget = createScratchTarget(TILE_TARGET_SIZE, TILE_TARGET_SIZE);
+// Accumulation of the layers of a tile when the tile pass is applied.
+const composedTarget = createScratchTarget(TILE_TARGET_SIZE, TILE_TARGET_SIZE);
 
-function getComposer(renderer: THREE.WebGLRenderer, renderTarget: THREE.WebGLRenderTarget): EffectComposer {
-    if (!savePass) {
-        savePass = new SavePass(renderTarget);
-    } else {
-        // Set before resizing: composer.setSize also resizes savePass.renderTarget.
-        savePass.renderTarget = renderTarget;
+// Raster tile standing for the output of a custom pass, on the output extent.
+const rasterTileFinalLayer = Object.assign(new THREE.EventDispatcher(), { crs: '', opacity: 1 });
+const rasterTileFinal = new RasterTile(rasterTileFinalLayer as never, []);
+rasterTileFinal.textures = [layerPassTarget.texture];
+layerPassTarget.texture.premultiplyAlpha = true;
+
+// Projects the raster of a color layer into the destination, blended with its opacity.
+// An enabled custom pass is applied at the end: the raster is projected into a
+// scratch target, the pass renders it into another, then that is blended into the destination.
+function projectLayer(
+    renderer: THREE.WebGLRenderer,
+    raster: RasterTile,
+    destination: THREE.WebGLRenderTarget,
+    customPass?: Pass | null,
+) {
+    geographicProjectionPass.tile = raster;
+
+    if (!customPass?.enabled) {
+        geographicProjectionPass.opacity = raster.opacity;
+        geographicProjectionPass.render(renderer, destination);
+        return;
     }
-    if (!composer) {
-        // Own scratch buffers: the composer never references a tile render target.
-        const scratch = new THREE.WebGLRenderTarget(renderTarget.width, renderTarget.height, { depthBuffer: false });
-        scratch.texture.name = 'WebGLComposer.scratch';
-        const newComposer = new EffectComposer(renderer, scratch);
-        newComposer.renderToScreen = false;
-        newComposer.setPixelRatio(1);
-        [geographicProjectionPass, ...compositionPasses, savePass]
-            .forEach(pass => newComposer.addPass(pass));
-        composer = newComposer;
-    } else {
-        composer.renderer = renderer;
-        if (composer.renderTarget1.width != renderTarget.width ||
-            composer.renderTarget1.height != renderTarget.height) {
-            composer.setSize(renderTarget.width, renderTarget.height);
-        }
-    }
-    return composer;
+
+    clearTransparent(renderer, layerSourceTarget);
+    geographicProjectionPass.opacity = 1;
+    geographicProjectionPass.render(renderer, layerSourceTarget);
+
+    customPass.render(renderer, layerPassTarget, layerSourceTarget, 0, false);
+
+    rasterTileFinalLayer.opacity = raster.opacity;
+    projectLayer(renderer, rasterTileFinal, destination, null);
 }
 
 /**
  * Composes the color textures of a tile into its render target, then applies
- * the enabled composition passes. With enabled passes, the shared composer
- * renders off-screen into its scratch buffers: only the final copy writes
- * into the tile render target.
+ * the tile pass when enabled. Rasters are drawn in layer order: a raster whose
+ * layer has an enabled custom pass is transformed before being blended.
  *
  * @param renderTarget - The render target of the tile.
  * @param tiles - The visible color rasters of the tile, in drawing order.
  * @param renderer - The renderer.
+ * @param tilePass - Optional pass applied to the composed imagery of the tile.
  */
 export function drawMap(
     renderTarget: THREE.WebGLRenderTarget,
     tiles: RasterTile[],
     renderer: THREE.WebGLRenderer,
+    tilePass?: Pass | null,
 ): undefined {
-    geographicProjectionPass.tiles = tiles;
     geographicProjectionPass.outputExtent = renderTarget.texture.extent;
+    layerPassTarget.texture.extent = renderTarget.texture.extent;
+    rasterTileFinalLayer.crs = renderTarget.texture.extent?.crs ?? '';
 
     const wasVREnabled = renderer.xr.enabled;
     if (wasVREnabled) { renderer.xr.enabled = false; }
+    const currentRenderTarget = renderer.getRenderTarget();
 
-    if (compositionPasses.some(pass => pass.enabled)) {
-        const sharedComposer = getComposer(renderer, renderTarget);
-        sharedComposer.writeBuffer = sharedComposer.renderTarget1;
-        sharedComposer.readBuffer = sharedComposer.renderTarget2;
-        sharedComposer.render();
-    } else {
-        const currentRenderTarget = renderer.getRenderTarget();
-        geographicProjectionPass.render(renderer, renderTarget);
-        renderer.setRenderTarget(currentRenderTarget);
+    let destination = renderTarget;
+    const activeTilePass = tilePass?.enabled ? tilePass : null;
+    if (activeTilePass) {
+        destination = composedTarget;
     }
 
+    clearTransparent(renderer, destination);
+    tiles.forEach(tile => projectLayer(renderer, tile, destination, tile.customPass));
+
+    if (activeTilePass) {
+        activeTilePass.render(renderer, renderTarget, destination, 0, false);
+    }
+
+    renderer.setRenderTarget(currentRenderTarget);
     if (wasVREnabled) { renderer.xr.enabled = true; }
 }
+
+

@@ -97,6 +97,22 @@ GuiTools.prototype.addImageryLayerGUI = function addImageryLayerGUI(layer) {
         layer.frozen = value;
         this.view.notifyChange(layer);
     }).bind(this));
+    if (layer.customPass) {
+        this.addCustomPassGUI(folder, layer.customPass);
+    }
+    return folder;
+};
+
+// Adds the controls of a layer custom pass: its activation and its number uniforms.
+GuiTools.prototype.addCustomPassGUI = function addCustomPassGUI(folder, pass) {
+    const refresh = () => this.view.notifyChange(this.view.tileLayer);
+    folder.add(pass, 'enabled').name('custom pass').onChange(refresh);
+    Object.entries(pass.uniforms ?? {}).forEach(([name, uniform]) => {
+        // the layer opacity is already controlled by the layer folder
+        if (name !== 'opacity' && typeof uniform.value === 'number') {
+            folder.add(uniform, 'value', 0.0, 1.0).name(name).onChange(refresh);
+        }
+    });
 };
 
 GuiTools.prototype.addElevationLayerGUI = function addElevationLayerGUI(layer) {

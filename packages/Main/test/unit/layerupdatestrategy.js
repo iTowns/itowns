@@ -13,7 +13,7 @@ import {
     chooseNextLevelToFetch,
 } from 'Layer/LayerUpdateStrategy';
 import LayerUpdateState from 'Layer/LayerUpdateState';
-import { RasterColorTile } from 'Renderer/RasterTile';
+import { RasterTile } from 'Renderer/RasterTile';
 import { LayeredMaterial } from 'Renderer/LayeredMaterial';
 
 describe('Handling no data source error', function () {
@@ -62,7 +62,7 @@ describe('Handling no data source error', function () {
         ],
     };
 
-    const nodeLayer = new RasterColorTile(layer);
+    const nodeLayer = new RasterTile(layer);
     nodeLayer.level = 10;
 
     const node = new TileMesh(geom, material, layer, extent, 19);

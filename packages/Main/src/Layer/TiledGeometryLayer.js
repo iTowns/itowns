@@ -72,6 +72,7 @@ class TiledGeometryLayer extends GeometryLayer {
             segments,
             disableSkirt = false,
             materialOptions = {},
+            customPass = null,
             ...configGeometryLayer
         } = config;
 
@@ -153,6 +154,30 @@ class TiledGeometryLayer extends GeometryLayer {
          * @type {RenderTargetCache}
          */
         this.renderTargetCache = new RenderTargetCache();
+
+        /**
+         * A three.js `Pass` applied to the composited color imagery of every tile
+         * of this layer, after all color layers are drawn. It can only be set
+         * through the layer configuration, at instantiation.
+         * The pass is owned by the user, who must dispose it.
+         *
+         * @example
+         * // Generic pass: only the fragment shader is customised.
+         * // It reads the tile imagery from `tDiffuse` and `vUv`.
+         * const customPass = new ShaderPass(CopyShader);
+         * customPass.material.fragmentShader = `
+         *     uniform sampler2D tDiffuse;
+         *     varying vec2 vUv;
+         *     void main() {
+         *         vec4 color = texture2D(tDiffuse, vUv);
+         *         gl_FragColor = vec4(vec3(dot(color.rgb, vec3(0.3, 0.59, 0.11))), color.a);
+         *     }`;
+         * const view = new GlobeView(viewerDiv, placement, { customPass });
+         *
+         * @type {import('three/examples/jsm/postprocessing/Pass.js').Pass | null}
+         * @readonly
+         */
+        this.customPass = customPass;
 
         this.level0Nodes = [];
         const promises = [];
@@ -338,6 +363,7 @@ class TiledGeometryLayer extends GeometryLayer {
     convert(requester, extent) {
         const tileMesh = convertToTile.convert(requester, extent, this);
         tileMesh.material.renderTargetCache = this.renderTargetCache;
+        tileMesh.material.customPass = this.customPass;
         // Linked before onNodeCreated so attached layers can inherit from tileMesh.parent.
         // Root tiles have no requester: they are linked to the layer object3d.
         (requester ?? this.object3d).add(tileMesh);

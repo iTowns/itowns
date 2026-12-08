@@ -4,7 +4,8 @@ import TileVS from 'Renderer/Shader/TileVS.glsl';
 import TileFS from 'Renderer/Shader/TileFS.glsl';
 import ShaderUtils from 'Renderer/Shader/ShaderUtils';
 import RenderMode from 'Renderer/RenderMode';
-import { RasterTile, RasterElevationTile, RasterColorTile } from './RasterTile';
+import { RasterTile, RasterElevationTile } from './RasterTile';
+import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { drawMap } from './WebGLComposer';
 import { RenderTargetCache } from './RenderTargetCache';
 
@@ -25,7 +26,6 @@ export const colorLayerEffects = {
     noEffect: 0,
     removeLightColor: 1,
     removeWhiteColor: 2,
-    customEffect: 3,
 } as const;
 
 /** GPU struct for elevation layers */
@@ -56,13 +56,15 @@ const defaultStructElevationLayer: StructElevationLayer = {
  * @param renderer - The renderer used to render textures.
  * @param renderTargetCache - Cache for managing render targets.
  * @param extent - tile extent
+ * @param customPass - optional pass applied to the composed imagery
  */
 function updateLayersUniforms(
     uniforms: Record<string, THREE.IUniform>,
     tiles: RasterTile[],
     renderer: THREE.WebGLRenderer,
     renderTargetCache: RenderTargetCache | undefined,
-    extent: Extent) {
+    extent: Extent,
+    customPass?: Pass | null) {
     if (!renderTargetCache) {
         return;
     }
@@ -78,7 +80,7 @@ function updateLayersUniforms(
         renderTargetCache.set(textureSetId, renderTarget);
     }
 
-    drawMap(renderTarget, tiles, renderer);
+    drawMap(renderTarget, tiles, renderer, customPass);
 
     uniforms.mapTransform.value.identity();
     uniforms.map.value = renderTarget.texture;
@@ -198,7 +200,7 @@ function initModeDefines(
 export class LayeredMaterial extends THREE.ShaderMaterial {
     private _visible = true;
 
-    public colorTiles: RasterColorTile[];
+    public colorTiles: RasterTile[];
     public elevationTiles: RasterElevationTile[];
 
     public colorTileIds: string[];
@@ -207,6 +209,9 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
     public layersNeedUpdate: boolean;
 
     public renderTargetCache: RenderTargetCache | undefined;
+
+    /** Pass applied to the composited color imagery, owned by the tile layer. */
+    public customPass: Pass | null = null;
 
     public override defines: LayeredMaterialDefines;
 
@@ -437,7 +442,7 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
 
         if (rasterTile instanceof RasterElevationTile) {
             this.elevationTiles.push(rasterTile);
-        } else if (rasterTile instanceof RasterColorTile) {
+        } else {
             this.colorTiles.push(rasterTile);
         }
 

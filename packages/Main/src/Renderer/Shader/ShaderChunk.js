@@ -13,13 +13,8 @@ import projective_texturing_vertex from './Chunk/projective_texturing_vertex.gls
 import projective_texturing_pars_vertex from './Chunk/projective_texturing_pars_vertex.glsl';
 import projective_texturing_pars_fragment from './Chunk/projective_texturing_pars_fragment.glsl';
 
-const custom_header_colorLayer = '// no custom header';
-const custom_body_colorLayer = '// no custom body';
-
 const itownsShaderChunk = {
     color_layers_pars_fragment,
-    custom_body_colorLayer,
-    custom_header_colorLayer,
     elevation_pars_vertex,
     elevation_vertex,
     geoid_vertex,
@@ -66,45 +61,6 @@ class ShaderChunkManager {
         this.path = path;
         this.target = target;
         this.install();
-    }
-    /**
-     * Set the header ColorLayer shader.
-     *
-     * @param  {string}  header  The glsl header
-     */
-    customHeaderColorLayer(header) {
-        itownsShaderChunk.custom_header_colorLayer = header;
-        this.target[`${this.path}custom_header_colorLayer`] = header;
-    }
-
-    /**
-     * Set the body ColorLayer shader.
-     * You could define you color terrain shader, with a header and a body.
-     * the header defines yours fonctions and the body defines the process on ColorLayer.
-     * @example <caption>Custom shader chunk</caption>
-     *  itowns.ShaderChunk.customHeaderColorLayer(`
-     *  // define yours methods
-     *  vec4 myColor(vec4 color, float a) {
-     *      return color * a;
-     *  }
-     * `);
-     * itowns.ShaderChunk.customBodyColorLayer(`
-     *  // the body set final color layer.
-     *  // layer.amount_effect is variable, it could be change in Layer instance.
-     *  color = myColor(color, layer.amount_effect)
-     * `);
-     *
-     *  var colorLayer = new itowns.ColorLayer('OPENSM', {
-     *    source,
-     *    type_effect: itowns.colorLayerEffects.customEffect,
-     *    amount_effect: 0.5,
-     *  });
-     *
-     * @param  {string}  body  The glsl body
-     */
-    customBodyColorLayer(body) {
-        itownsShaderChunk.custom_body_colorLayer = body;
-        this.target[`${this.path}custom_body_colorLayer`] = body;
     }
     /**
      * Install chunks in a target, for example THREE.ShaderChunk, with adding an

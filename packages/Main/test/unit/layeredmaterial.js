@@ -11,8 +11,9 @@ import { LayeredMaterial } from 'Renderer/LayeredMaterial';
 import * as sinon from 'sinon';
 import Fetcher from 'Provider/Fetcher';
 import Source from 'Source/Source';
-import { RasterColorTile } from 'Renderer/RasterTile';
+import { RasterTile } from 'Renderer/RasterTile';
 import { RenderTargetCache } from 'Renderer/RenderTargetCache';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import Renderer from './bootstrap';
 
 describe('RasterTile inheritance from parent', function () {
@@ -28,12 +29,12 @@ describe('RasterTile inheritance from parent', function () {
         layer = new ColorLayer('inherit', { source, crs });
         parentTexture = new THREE.Texture();
         parentTexture.extent = parentTile;
-        parentRaster = new RasterColorTile(layer, [parentTile]);
+        parentRaster = new RasterTile(layer, [parentTile]);
         parentRaster.setTextures([parentTexture]);
     });
 
     it('initializes a child raster with the parent texture cropped to the child extent', () => {
-        const childRaster = new RasterColorTile(layer, [childTile]);
+        const childRaster = new RasterTile(layer, [childTile]);
         childRaster.initFromParent(parentRaster);
 
         assert.equal(childRaster.textures[0], parentTexture);
@@ -45,14 +46,14 @@ describe('RasterTile inheritance from parent', function () {
 
     it('stops updating when the inherited level is the last level to fetch', () => {
         layer.source.zoom.max = parentTile.zoom;
-        const childRaster = new RasterColorTile(layer, [childTile]);
+        const childRaster = new RasterTile(layer, [childTile]);
         childRaster.initFromParent(parentRaster);
 
         assert.equal(childRaster.state.hasFinished(), true);
     });
 
     it('ignores a missing parent raster', () => {
-        const childRaster = new RasterColorTile(layer, [childTile]);
+        const childRaster = new RasterTile(layer, [childTile]);
         childRaster.initFromParent(undefined);
 
         assert.equal(childRaster.textures.length, 0);
@@ -68,7 +69,7 @@ describe('RasterLayer update of tiles not rendered', function () {
 
     beforeEach(function () {
         layer = new ColorLayer('notRendered', { source: new Source({ url: 'http://', crs }), crs });
-        const raster = new RasterColorTile(layer, [new Tile(crs, 5, 2, 3)]);
+        const raster = new RasterTile(layer, [new Tile(crs, 5, 2, 3)]);
         load = sinon.stub(raster, 'load').resolves();
         const material = new LayeredMaterial();
         material.addRasterTile(raster);
@@ -115,10 +116,10 @@ describe('LayeredMaterial with inherited rasters', function () {
 
         const parentTexture = new THREE.Texture();
         parentTexture.extent = parentTile;
-        const parentRaster = new RasterColorTile(layer, [parentTile]);
+        const parentRaster = new RasterTile(layer, [parentTile]);
         parentRaster.setTextures([parentTexture]);
 
-        const childRaster = new RasterColorTile(layer, [childTile]);
+        const childRaster = new RasterTile(layer, [childTile]);
         childRaster.initFromParent(parentRaster);
         childMaterial = new LayeredMaterial();
         childMaterial.renderTargetCache = renderTargetCache;
@@ -136,7 +137,7 @@ describe('LayeredMaterial with inherited rasters', function () {
 
     it('composes its map when another visible color raster has no data on the tile', () => {
         const fileLayer = new ColorLayer('file', { source: new Source({ url: 'http://', crs }), crs });
-        const emptyRaster = new RasterColorTile(fileLayer, [childTile]);
+        const emptyRaster = new RasterTile(fileLayer, [childTile]);
         emptyRaster.state.noMoreUpdatePossible();
         childMaterial.addRasterTile(emptyRaster);
         childMaterial.setColorTileIds([layer.id, fileLayer.id]);
@@ -156,6 +157,61 @@ describe('LayeredMaterial with inherited rasters', function () {
         const renderTarget = renderTargetCache.get(childExtent.toString());
         assert.ok(renderTarget);
         assert.equal(childMaterial.uniforms.map.value, renderTarget.texture);
+    });
+
+    it('applies the custom pass of its layer once to the composed map', () => {
+        const customPass = new Pass();
+        customPass.render = sinon.spy();
+        childMaterial.customPass = customPass;
+
+        childMaterial.updateLayersUniforms(renderer, childExtent);
+        assert.equal(customPass.render.callCount, 1);
+
+        customPass.enabled = false;
+        childMaterial.updateLayersUniforms(renderer, childExtent);
+        assert.equal(customPass.render.callCount, 1);
+    });
+
+    it('applies the custom pass of a color layer only for that layer, keeping the layer opacity', () => {
+        const otherLayer = new ColorLayer('other', { source: new Source({ url: 'http://', crs }), crs });
+        const otherRaster = new RasterTile(otherLayer, [childTile]);
+        const texture = new THREE.Texture();
+        texture.extent = childTile;
+        otherRaster.setTextures([texture]);
+        childMaterial.addRasterTile(otherRaster);
+        childMaterial.setColorTileIds([layer.id, otherLayer.id]);
+
+        const layerPass = new Pass();
+        layerPass.render = sinon.spy();
+        layer.customPass = layerPass;
+        layer.opacity = 0.5;
+
+        childMaterial.updateLayersUniforms(renderer, childExtent);
+        assert.equal(layerPass.render.callCount, 1);
+
+        layer.customPass = null;
+        childMaterial.updateLayersUniforms(renderer, childExtent);
+        assert.equal(layerPass.render.callCount, 1);
+    });
+});
+
+describe('TiledGeometryLayer customPass', function () {
+    const renderer = new Renderer();
+    const p = { coord: new Coordinates('EPSG:4326', -75.6114, 40.03428, 0), heading: 180, range: 4000, tilt: 22 };
+    const view = new GlobeView(renderer.domElement, p, { renderer, noControls: true });
+
+    it('is null by default', () => {
+        assert.equal(view.tileLayer.customPass, null);
+    });
+
+    it('is forwarded to the tiles from the layer configuration', async () => {
+        const customPass = new Pass();
+        const passView = new GlobeView(renderer.domElement, p, { renderer, noControls: true, customPass });
+
+        await Promise.all(passView.tileLayer._promises);
+
+        assert.equal(passView.tileLayer.customPass, customPass);
+        assert.equal(passView.tileLayer.level0Nodes[0].material.customPass, customPass);
     });
 });
 

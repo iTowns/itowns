@@ -1,5 +1,5 @@
 import RasterLayer from 'Layer/RasterLayer';
-import { RasterColorTile } from 'Renderer/RasterTile';
+import { RasterTile } from 'Renderer/RasterTile';
 import { deprecatedColorLayerOptions } from 'Core/Deprecated/Undeprecator';
 import Style from 'Core/Style';
 
@@ -35,15 +35,27 @@ import Style from 'Core/Style';
  *   amplified by `effect_parameter`.
  * - `2`: white color to invisible effect: white color is considered as
  *   transparent.
- * - `3`: custom shader effect: set `ShaderChunk.customBodyColorLayer` and
- *   `ShaderChunk.customHeaderColorLayer` to add your own glsl code in
- *   respectively the color layer function body and at top-level.
  * @property {number} effect_parameter - value used as parameter of certain type
  * of effects. If `effect_type` equals:
  * - `0`: unused.
  * - `1`: used to amplify the transparency effect.
  * - `2`: unused.
- * - `3`: could be used by your own glsl code.
+ * @property {THREE.Pass | null} customPass - three.js `Pass` applied to the imagery of
+ * this layer only, before it is blended with the other layers (the layer opacity is kept).
+ * It reads the imagery from `tDiffuse` and `vUv`, as a `ShaderPass` built on `CopyShader`;
+ * the user owns the pass and must dispose it. `null` by default. A change is visible at
+ * the next `view.notifyChange()`.
+ * @example
+ * const pass = new ShaderPass(CopyShader);
+ * pass.material.fragmentShader = `
+ *     uniform sampler2D tDiffuse;
+ *     varying vec2 vUv;
+ *     void main() {
+ *         vec4 color = texture2D(tDiffuse, vUv);
+ *         gl_FragColor = vec4(color.rgb * 0.5, color.a);
+ *     }`;
+ * colorLayer.customPass = pass;
+ * view.notifyChange();
  *
  * @extends RasterLayer
  */
@@ -69,7 +81,6 @@ class ColorLayer extends RasterLayer {
      * - `0`: no special effect.
      * - `1`: light color to invisible effect.
      * - `2`: white color to invisible effect.
-     * - `3`: custom shader effect (defined `ShaderChunk.customBodyColorLayer` and `ShaderChunk.customHeaderColorLayer`).
      * @param {number} [config.effect_parameter=1.0] - amount value used with effect applied on raster color.
      * @param {(boolean | object)} [config.addLabelLayer] - Used to indicate
      * whether this layer can display labels from the data. For example, it
@@ -145,6 +156,8 @@ class ColorLayer extends RasterLayer {
         this.transparent = transparent || (this.opacity < 1.0);
         this.noTextureParentOutsideLimit = config.source ? config.source.isFileSource : false;
 
+        this.customPass = null;
+
         this.effect_type = effect_type;
         this.effect_parameter = effect_parameter;
 
@@ -154,15 +167,15 @@ class ColorLayer extends RasterLayer {
         this.addLabelLayer = addLabelLayer;
         this.mergeFeatures = mergeFeatures;
 
-        this.rasterTile = RasterColorTile;
+        this.rasterTile = RasterTile;
     }
 
     /**
-     * Setup RasterColorTile added to TileMesh. This RasterColorTile handles
+     * Setup RasterTile added to TileMesh. This RasterTile handles
      * the ColorLayer textures mapped on this TileMesh.
      *
-     * @param      {TileMesh}  node    The node to apply new RasterColorTile;
-     * @returns     {RasterColorTile}  The raster color node added.
+     * @param      {TileMesh}  node    The node to apply new RasterTile;
+     * @returns     {RasterTile}  The raster color node added.
      */
     addRasterTile(node) {
         // set up ColorLayer ordering.

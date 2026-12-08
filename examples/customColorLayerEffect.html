@@ -30,6 +30,8 @@
             import GuiTools from 'GuiTools';
             import setupLoadingScreen from 'LoadingScreen';
             import * as THREE from 'three';
+            import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+            import { CopyShader } from 'three/addons/shaders/CopyShader.js';
             import * as itowns from 'itowns';
             import * as debug from 'debug';
             import * as itowns_widgets from 'itowns_widgets';
@@ -47,10 +49,70 @@
             // `viewerDiv` will contain iTowns' rendering area (`<canvas>`)
             var viewerDiv = document.getElementById('viewerDiv');
 
+            // Generic pass: a copy pass for which only the fragment shader is customised.
+            const edgePass = new ShaderPass(CopyShader);
+            edgePass.uniforms.step = { value: 1.0 };
+            edgePass.uniforms.resolution = { value: new THREE.Vector2(256, 256) };
+            edgePass.material.fragmentShader = `
+                uniform sampler2D tDiffuse;
+                uniform float step;
+                uniform vec2 resolution;
+                varying vec2 vUv;
+
+                float intensity(vec2 offset) {
+                    return length(texture2D(tDiffuse, vUv + offset * step / resolution).rgb);
+                }
+
+                void main() {
+                    float tl = intensity(vec2(-1.0, 1.0)); float t = intensity(vec2(0.0, 1.0));
+                    float tr = intensity(vec2(1.0, 1.0)); float l = intensity(vec2(-1.0, 0.0));
+                    float r = intensity(vec2(1.0, 0.0)); float bl = intensity(vec2(-1.0, -1.0));
+                    float b = intensity(vec2(0.0, -1.0)); float br = intensity(vec2(1.0, -1.0));
+                    float gx = tl + 2.0 * l + bl - tr - 2.0 * r - br;
+                    float gy = tl + 2.0 * t + tr - bl - 2.0 * b - br;
+                    float value = clamp(length(vec2(gx, gy)), 0.0, 255.0);
+                    gl_FragColor = vec4(vec3(value * 0.8, 0.0, 0.0), value);
+                }
+            `;
+
+            // Pass applied to a second layer: a sepia tint.
+            const sepiaPass = new ShaderPass(CopyShader);
+            sepiaPass.material.fragmentShader = `
+                uniform sampler2D tDiffuse;
+                varying vec2 vUv;
+
+                void main() {
+                    vec4 color = texture2D(tDiffuse, vUv);
+                    float grey = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+                    gl_FragColor = vec4(grey * vec3(1.2, 1.0, 0.8), color.a);
+                }
+            `;
+
+            // General pass: applied on the composition of all the layers of each tile.
+            const gradePass = new ShaderPass(CopyShader);
+            gradePass.uniforms.saturation = { value: 0.3 };
+            gradePass.uniforms.levels = { value: 4.0 };
+            gradePass.material.fragmentShader = `
+                uniform sampler2D tDiffuse;
+                uniform float saturation;
+                uniform float levels;
+                varying vec2 vUv;
+
+                void main() {
+                    vec4 color = texture2D(tDiffuse, vUv);
+                    float grey = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+                    vec3 rgb = mix(vec3(grey), color.rgb, saturation);
+                    // Posterize: reduce the number of color levels
+                    gl_FragColor = vec4(floor(rgb * levels + 0.5) / levels, color.a);
+                }
+            `;
+
             // Instanciate PlanarView
             // By default itowns' tiles geometry have a "skirt" (ie they have a height),
             // but in case of orthographic we don't need this feature, so disable it
             var view = new itowns.PlanarView(viewerDiv, extent, { disableSkirt: true, maxSubdivisionLevel: 10,
+                // The general pass applies on the imagery of every tile
+                customPass: gradePass,
                 camera: { type: itowns.CAMERA_TYPE.ORTHOGRAPHIC },
                 placement: new itowns.Extent('EPSG:3857', -20000000, 20000000, -8000000, 20000000),
                 diffuse: new THREE.Color(0x444444),
@@ -65,59 +127,6 @@
 
             setupLoadingScreen(viewerDiv, view);
 
-            itowns.ShaderChunk.customHeaderColorLayer(`
-                const mat3 sobelKernelX = mat3(1.0, 2.0, 1.0,
-                                0.0, 0.0, 0.0,
-                                -1.0, -2.0, -1.0);
-
-                const mat3 sobelKernelY = mat3(1.0, 0.0, -1.0,
-                                                2.0, 0.0, -2.0,
-                                                1.0, 0.0, -1.0);
-
-                //performs a convolution on an image with the given kernel
-                float convolve(mat3 kernel, mat3 image) {
-                    float result = 0.0;
-                    for (int i = 0; i < 3; i++) {
-                        for (int j = 0; j < 3; j++) {
-                            result += kernel[i][j]*image[i][j];
-                        }
-                    }
-                    return result;
-                }
-
-                float edge(sampler2DArray textu, float stepx, float stepy, vec2 center, float layerIndex){
-                    // get samples around pixel
-                    mat3 image = mat3(length(texture(textu, vec3(center + vec2(-stepx,stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(0,stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(stepx,stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(-stepx,0), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center, layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(stepx,0), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(-stepx,-stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(0,-stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(stepx,-stepy), layerIndex)).rgb));
-                    vec2 result;
-                    result.x = convolve(sobelKernelX, image);
-                    result.y = convolve(sobelKernelY, image);
-
-                    float color = clamp(length(result), 0.0, 255.0);
-                    return color;
-                }
-            `);
-
-            itowns.ShaderChunk.customBodyColorLayer(`
-                ivec3 textureSize3d = textureSize(tex, 0);
-                vec2 resolution = vec2(float(textureSize3d.x), float(textureSize3d.y));
-
-                float step = layer.effect_parameter;
-
-                vec2 cuv = pitUV(uv.xy, offsetScale);
-
-                float value = edge(tex, step/resolution.x, step/resolution.y, cuv, float(textureOffset));
-
-                color = vec4(vec3(value * 0.8, 0.0, 0.0), value);
-            `);
-
             // Add a TMS imagery source
             var opensmSource = new itowns.TMSSource({
                 crs: 'EPSG:3857',
@@ -127,30 +136,55 @@
                 tileMatrixSet: 'PM'
             });
 
+            // A second, different, TMS imagery source
+            var osmSource = new itowns.TMSSource({
+                crs: 'EPSG:3857',
+                format: 'image/png',
+                url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                tileMatrixSet: 'PM'
+            });
+
             // Add a TMS imagery layer
             var opensmEffectLayer = new itowns.ColorLayer('OPENSM_Effect', {
                 source: opensmSource,
-                effect_type: itowns.colorLayerEffects.customEffect,
-                effect_parameter: 1.0,
                 magFilter: THREE.NearestFilter,
                 minFilter: THREE.NearestFilter,
             });
+            // The pass only applies to this layer, not to the other ones
+            opensmEffectLayer.customPass = edgePass;
+
+            // A second layer, on another source, with its own pass, blended half transparent
+            var opensmSepiaLayer = new itowns.ColorLayer('OSM_Sepia', {
+                source: osmSource,
+                opacity: 0.5,
+            });
+            opensmSepiaLayer.customPass = sepiaPass;
 
             var opensm = new itowns.ColorLayer('OPENSM', { source: opensmSource });
 
+            // The general pass (desaturation + posterization) applies to the imagery of every tile
+
             view.addLayer(opensm);
+            view.addLayer(opensmSepiaLayer);
             view.addLayer(opensmEffectLayer);
 
             // Request redraw
             view.notifyChange();
 
             const menuGlobe = new GuiTools('menuDiv', view);
-            menuGlobe.addImageryLayersGUI(view.getLayers(function gui(l) { return l.isColorLayer; }));
             debug.createTileDebugUI(menuGlobe.gui, view);
 
-            menuGlobe.gui.add(opensmEffectLayer, 'effect_parameter', 0.0, 1.0).onChange((v) => {
-                opensmEffectLayer.effect_parameter = v;
-                view.notifyChange(opensmEffectLayer);
+            // The custom pass of a layer is controlled in the folder of this layer
+            menuGlobe.addImageryLayersGUI(view.getLayers(function gui(l) { return l.isColorLayer; }));
+
+            menuGlobe.gui.add(gradePass.uniforms.saturation, 'value', 0.0, 1.0).name('saturation (general)').onChange(() => {
+                view.notifyChange(view.tileLayer);
+            });
+            menuGlobe.gui.add(gradePass.uniforms.levels, 'value', 2.0, 16.0).step(1).name('levels (general)').onChange(() => {
+                view.notifyChange(view.tileLayer);
+            });
+            menuGlobe.gui.add(gradePass, 'enabled').name('general pass').onChange(() => {
+                view.notifyChange(view.tileLayer);
             });
 
             view.addEventListener(itowns.VIEW_EVENTS.LAYERS_INITIALIZED, () => {
