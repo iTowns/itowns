@@ -501,27 +501,26 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
      * @param renderer - The renderer used to render textures into arrays.
      */
     public updateLayersUniforms(renderer: THREE.WebGLRenderer): void {
-        const colorlayers = this.colorTiles
+        const visibleColorTiles = this.colorTiles
             .filter(rt => rt.visible && rt.opacity > 0);
-        colorlayers.sort((a, b) =>
+        visibleColorTiles.sort((a, b) =>
             this.colorTileIds.indexOf(a.id) - this.colorTileIds.indexOf(b.id),
         );
 
         updateLayersUniformsForType(
             this.getLayerUniforms('color'),
-            colorlayers,
+            visibleColorTiles,
             this.defines.NUM_FS_TEXTURES,
             'c',
             renderer,
             this.renderTargetCache,
         );
 
-        const elevationlayers = this.elevationTiles.filter(rt => rt.visible && rt.hasData());
-        elevationlayers.sort((a, b) => b.level - a.level).splice(1);
+        const currentElevationTile = this.getCurrentElevationTile();
 
         updateLayersUniformsForType(
             this.getLayerUniforms('elevation'),
-            elevationlayers,
+            currentElevationTile ? [currentElevationTile] : [],
             this.defines.NUM_VS_TEXTURES,
             'e',
             renderer,
@@ -610,7 +609,9 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
     }
 
     public getCurrentElevationTile(): RasterElevationTile | undefined {
-        return this.elevationTiles.filter(a => a.visible && a.hasData()).sort((a, b) => b.level - a.level)[0];
+        return this.elevationTiles
+            .filter(t => t.visible && t.hasData())
+            .sort((a, b) => b.level - a.level)[0];
     }
 
     public updateElevations() {
