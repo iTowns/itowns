@@ -27,6 +27,7 @@
 
             import GuiTools from 'GuiTools';
             import * as itowns from 'itowns';
+            import * as THREE from 'three';
             import * as debug from 'debug';
 
             const placement = {
@@ -47,11 +48,14 @@
             }
             itowns.Fetcher.json('./layers/JSONLayers/Ortho.json').then(addColor);
 
+            // CUSTOM gradient. The SPECTRAL gradient will be used by default if not specified.
+            view.tileLayer.hypsoGradient = [[0, new THREE.Color(0x0000ff)],[1, new THREE.Color(0xff0000)]];
+
             function addElevation(config) {
                 config.source = new itowns.WMTSSource(config.source);
                 config.effect_type = 4;
-                config.effect_min = 0;
-                config.effect_max = 3000;
+                config.minValueRange = 0;
+                config.maxValueRange = 2000;
                 view.addLayer(
                     new itowns.ColorLayer(config.id, config),
                 ).then(debugMenu.addLayerGUI.bind(debugMenu));

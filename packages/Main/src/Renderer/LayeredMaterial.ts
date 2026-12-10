@@ -517,13 +517,6 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
             this.colorTileIds.indexOf(a.id) - this.colorTileIds.indexOf(b.id),
         );
 
-        const hypsoTile = visibleColorTiles
-            .find(t => t.layer.effect_type === colorLayerEffects.hypsometric);
-
-        if (hypsoTile) {
-            this.setUniform('hypsoGradient', getGradientTexture(hypsoTile.layer.gradient));
-        }
-
         updateLayersUniformsForType(
             this.getLayerUniforms('color'),
             visibleColorTiles,

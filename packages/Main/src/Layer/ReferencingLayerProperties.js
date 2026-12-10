@@ -1,3 +1,5 @@
+import Gradients from 'Utils/Gradients';
+import getGradientTexture from 'Utils/GradientTexture';
 
 // next step is move these properties to Style class
 function ReferLayerProperties(material, layer) {
@@ -56,6 +58,12 @@ function ReferLayerProperties(material, layer) {
         if (material.uniforms && material.uniforms.scale != undefined) {
             Object.defineProperty(material.uniforms.scale, 'value', {
                 get: () => material.layer.scale,
+            });
+        }
+
+        if (material.uniforms && material.uniforms.hypsoGradient != undefined) {
+            Object.defineProperty(material.uniforms.hypsoGradient, 'value', {
+                get: () => getGradientTexture(material.layer.hypsoGradient ?? Gradients.SPECTRAL),
             });
         }
 
