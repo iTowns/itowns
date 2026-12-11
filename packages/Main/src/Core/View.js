@@ -61,10 +61,7 @@ function _preprocessLayer(view, layer, parentLayer) {
     }
 
     if (layer.isLabelLayer) {
-        // Instanced label layers have no DOM element for the 2D renderer.
-        if (!layer.isInstancedLabelLayer) {
-            view.mainLoop.gfxEngine.label2dRenderer.registerLayer(layer);
-        }
+        layer._setup(view);
     } else if (layer.labelEnabled || layer.addLabelLayer) {
         if (layer.labelEnabled) {
             // eslint-disable-next-line no-console

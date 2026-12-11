@@ -3,11 +3,12 @@ import { Coordinates, Extent } from '@itowns/geographic';
 import LayerUpdateState from 'Layer/LayerUpdateState';
 import ObjectRemovalHelper from 'Process/ObjectRemovalHelper';
 import GeometryLayer from 'Layer/GeometryLayer';
-import Label from 'Core/Label';
 import Style, { readExpression, StyleContext } from 'Core/Style';
 import { ScreenGrid } from 'Renderer/Label2DRenderer';
 import DEMUtils from 'Utils/DEMUtils';
 
+import type LabelBase from 'Core/LabelBase';
+import type { ElevationTileLayer, LabelStyle } from 'Core/LabelBase';
 import type TileMesh from 'Core/TileMesh';
 import type Tile from 'Core/Tile/Tile';
 import type View from 'Core/View';
@@ -23,39 +24,6 @@ const nodeDimensions = new THREE.Vector2();
 const westNorthNode = new THREE.Vector3();
 const labelPosition = new THREE.Vector3();
 
-/** A {@link Label} made by a label layer. */
-export type LayerLabel = Label & {
-    /** Id of the layer that made the label. */
-    layerId?: string;
-    /** Tested against the globe's horizon; set on low-level globe tiles only. */
-    horizonCullingPoint?: THREE.Vector3;
-};
-
-/** The style categories label layers read, which `Style` defines at runtime. */
-export type LabelStyle = Style & {
-    text: {
-        /** The label text, once the style is set to a geometry's context. */
-        field?: string;
-        size: number;
-        offset: [number, number];
-        color: unknown;
-        haloColor: unknown;
-        opacity: number;
-        haloWidth: number;
-        haloBlur: number;
-        wrap: number;
-        spacing: number;
-        justify: string;
-        transform: string;
-        /** A text-font stack, such as `['Open Sans Regular', 'Arial Unicode MS Regular']`. */
-        font: string[];
-    };
-    icon?: { source?: unknown; key?: unknown };
-    zoom: { min: number; max: number };
-    point?: { base_altitude?: unknown };
-    context: { zoom: number };
-};
-
 /**
  * `TileMesh` dispatches `hidden` when it is hidden, `removed` when it is pruned.
  *
@@ -67,13 +35,13 @@ function tileEvents(node: TileMesh) {
 }
 
 /** A feature, as `convert` decides whether its labels are clamped. */
-interface LabelFeature {
+export interface LabelFeature {
     style?: LabelStyle;
     hasRawElevationData?: boolean;
 }
 
 /** The labels of one source read, with whether they need clamping to the terrain. */
-export type LayerLabels = LayerLabel[] & { needsAltitude?: boolean };
+export type LayerLabels = LabelBase[] & { needsAltitude?: boolean };
 
 /** What the update loop gives a label layer. */
 export interface LabelUpdateContext {
@@ -82,8 +50,9 @@ export interface LabelUpdateContext {
     scheduler: { execute(command: object): Promise<LayerLabels[] | undefined> };
 }
 
-/** The tiled layer a label layer is attached to. */
-export interface LabelParentLayer {
+/** The tiled layer a label layer is attached to, which its tiles belong to. */
+export interface LabelParentLayer extends ElevationTileLayer {
+    crs: string;
     maxScreenSizeNode: number;
     level0Nodes: TileMesh[];
     /** Whether the globe's horizon hides a world point. */
@@ -104,7 +73,8 @@ export interface LabelLayerBaseParameters {
 
 /**
  * The labels of one tile, the node of the label layers' tree data structure.
- * Subclasses store the labels for one rendering backend.
+ * The layer decides when a tile's labels are loaded, shown, hidden or released;
+ * each renderer's subclass decides how.
  */
 export abstract class LabelsNode extends THREE.Group {
     /** The tile the labels belong to. */
@@ -122,7 +92,7 @@ export abstract class LabelsNode extends THREE.Group {
     }
 
     /** The labels of the tile. */
-    abstract get labels(): LayerLabel[];
+    abstract get labels(): LabelBase[];
 
     /**
      * @returns The number of labels of the tile. Not `count`, which three.js
@@ -130,9 +100,7 @@ export abstract class LabelsNode extends THREE.Group {
      */
     abstract labelCount(): number;
 
-    abstract removeLabel(label: LayerLabel): void;
-
-    addLabel(label: LayerLabel) {
+    addLabel(label: LabelBase) {
         // The horizon culling is applied to nodes that trace the horizon, which
         // corresponds to the low zoom nodes: levels below 4.
         if (this.nodeParent.layer.isGlobeLayer && this.nodeParent.level < 4) {
@@ -140,18 +108,50 @@ export abstract class LabelsNode extends THREE.Group {
         }
     }
 
+    abstract removeLabel(label: LabelBase): void;
+
+    /** Called once the tile's labels are read, before they are added. */
+    initialize() {}
+
+    /** Called once the tile's labels are added and pre-filtered, when there is at least one. */
+    onLabelsLoaded() {}
+
+    /**
+     * Frees a label read for this tile, when the tile was removed before the
+     * label could be added.
+     *
+     * @param label - The label.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    discardLabel(label: LabelBase) {}
+
+    /**
+     * Shows the tile's labels: their parent tile shows none.
+     *
+     * @param camera - The view's camera.
+     */
+    abstract show(camera: Camera): void;
+
+    /** Hides the tile's labels. */
+    abstract hide(): void;
+
+    /** Releases the tile's labels, when the tile is removed. */
+    abstract dispose(): void;
+
     /**
      * Places the label on the terrain and in the scene, if the node needs it.
      *
      * @param label - A label of the node.
      */
-    updatePosition(label: LayerLabel) {
+    updatePosition(label: LabelBase) {
         if (!this.needsUpdate) { return; }
 
+        // `TileMesh` types its layer, a tiled geometry layer, as `TileLayerLike`.
+        const tileLayer = this.nodeParent.layer as unknown as LabelParentLayer;
         if (this.needsAltitude) {
-            label.updateElevationFromLayer(this.nodeParent.layer, [this.nodeParent], this.readZ);
+            label.updateElevationFromLayer(tileLayer, [this.nodeParent], this.readZ);
         }
-        label.update3dPosition((this.nodeParent.layer as unknown as { crs: string }).crs);
+        label.update3dPosition(tileLayer.crs);
         label.updateHorizonCullingPoint();
     }
 }
@@ -159,8 +159,8 @@ export abstract class LabelsNode extends THREE.Group {
 /**
  * The tile logic shared by the label layers: it reads the labels of each tile,
  * loads them in a {@link LabelsNode} per tile and decides when a tile's labels
- * are submitted to rendering. How the labels are drawn is left to the
- * subclasses.
+ * are shown. A subclass per renderer makes the labels and the labels nodes,
+ * which draw them.
  */
 abstract class LabelLayerBase extends GeometryLayer {
     #filterGrid = new ScreenGrid();
@@ -210,26 +210,30 @@ abstract class LabelLayerBase extends GeometryLayer {
         this.margin = margin;
     }
 
-    /** Makes the labels node of a tile. */
-    protected abstract _createLabelsNode(node: TileMesh, view: View): LabelsNode;
+    /**
+     * Connects the layer to the view's renderer of its labels. Called by the
+     * view when the layer is added.
+     *
+     * @param view - The view.
+     */
+    abstract _setup(view: View): void;
 
-    /** Shows a tile's labels, whose parent shows none. */
-    protected abstract _submitToRendering(labelsNode: LabelsNode, camera: Camera): void;
+    /**
+     * Makes the labels node of a tile.
+     *
+     * @param node - The tile.
+     */
+    protected abstract _createLabelsNode(node: TileMesh): LabelsNode;
 
-    /** Hides a tile's labels. */
-    protected abstract _disallowToRendering(labelsNode: LabelsNode): void;
-
-    /** Frees the labels of a removed tile. */
-    protected abstract _releaseNode(node: TileMesh): void;
-
-    /** Called once a tile's labels are loaded, before they are added to its labels node. */
-    protected abstract _attachLabelsNode(labelsNode: LabelsNode): void;
-
-    /** Called once a tile's labels are added and pre-filtered, when the tile has at least one. */
-    protected abstract _onLabelsLoaded(labelsNode: LabelsNode): void;
-
-    /** Frees a loaded label whose tile was removed before the label was added. */
-    protected abstract _discardLabel(label: LayerLabel, view: View): void;
+    /**
+     * Creates one label in `convert`, while the style is set to the context of
+     * the label's geometry.
+     *
+     * @param content - The content read from the layer's `domElement` option, if any.
+     * @param coordinates - The label coordinates; owned by the label.
+     * @returns The label.
+     */
+    protected abstract _createLabel(content: HTMLElement | string | undefined, coordinates: Coordinates): LabelBase;
 
     /**
      * Makes the labels of a feature collection inside an extent or tile, one
@@ -332,23 +336,10 @@ abstract class LabelLayerBase extends GeometryLayer {
         return this.forceClampToTerrain === true || (isDefaultElevationStyle && !feature.hasRawElevationData);
     }
 
-    /**
-     * Creates one label in `convert`, while the style is set to the context of
-     * the label's geometry.
-     *
-     * @param content - The content read from the layer's `domElement` option, if any.
-     * @param coordinates - The label coordinates; owned by the label.
-     * @returns The label.
-     */
-    protected _createLabel(content: HTMLElement | string | undefined, coordinates: Coordinates): LayerLabel {
-        return new Label(content, coordinates, this.style);
-    }
-
-    // On each update of the parent layer: empties the submitted nodes and sizes
-    // the filter grid to half the largest tile on screen.
+    // On each update of the parent layer: sizes the filter grid to half the
+    // largest tile on screen.
     preUpdate(_context: unknown, sources: Set<unknown>) {
         if (sources.has(this.parent)) {
-            this.object3d.clear();
             this.#filterGrid.width = this.parent.maxScreenSizeNode * 0.5;
             this.#filterGrid.height = this.parent.maxScreenSizeNode * 0.5;
             this.#filterGrid.resize();
@@ -407,7 +398,7 @@ abstract class LabelLayerBase extends GeometryLayer {
             return;
         }
 
-        const labelsNode = (node.link[layer.id] as LabelsNode | undefined) || this._createLabelsNode(node, context.view);
+        const labelsNode = (node.link[layer.id] as LabelsNode | undefined) || this._createLabelsNode(node);
         node.link[layer.id] = labelsNode;
 
         if (this.frozen || !node.visible || !this.visible) {
@@ -415,7 +406,7 @@ abstract class LabelLayerBase extends GeometryLayer {
         }
 
         if (!node.material.visible && this.#hasLabelChildren(node)) {
-            return this._disallowToRendering(labelsNode);
+            return labelsNode.hide();
         }
 
         const extentsDestination: (Tile | Extent)[] = node.getExtentsByProjection(this.source.crs) || [node.extent];
@@ -423,7 +414,7 @@ abstract class LabelLayerBase extends GeometryLayer {
         const zoomDest = (extentsDestination[0] as { zoom?: number }).zoom;
 
         if (zoomDest !== undefined && (zoomDest < layer.zoom.min || zoomDest > layer.zoom.max)) {
-            return this._disallowToRendering(labelsNode);
+            return labelsNode.hide();
         }
 
         if (node.layerUpdateState[this.id] === undefined) {
@@ -437,7 +428,7 @@ abstract class LabelLayerBase extends GeometryLayer {
             if (!node.material.visible) {
                 labelsNode.needsUpdate = true;
             }
-            this._submitToRendering(labelsNode, context.camera);
+            labelsNode.show(context.camera);
             return;
         } else if (!node.layerUpdateState[this.id].canTryUpdate()) {
             return;
@@ -455,7 +446,7 @@ abstract class LabelLayerBase extends GeometryLayer {
         return context.scheduler.execute(command).then((result) => {
             if (!result) { return; }
 
-            this._attachLabelsNode(labelsNode);
+            labelsNode.initialize();
 
             result.forEach((labels) => {
                 // The tile was removed while its labels loaded.
@@ -463,7 +454,8 @@ abstract class LabelLayerBase extends GeometryLayer {
                     labels.forEach((l) => {
                         // Label already attached to another tile: keep it
                         if (l.parent) { return; }
-                        this._discardLabel(l, context.view);
+                        ObjectRemovalHelper.removeChildrenAndCleanupRecursively(this, l);
+                        labelsNode.discardLabel(l);
                     });
                     return;
                 }
@@ -478,8 +470,8 @@ abstract class LabelLayerBase extends GeometryLayer {
             });
 
             if (labelsNode.labelCount()) {
-                tileEvents(node).addEventListener('hidden', () => this._disallowToRendering(labelsNode));
-                tileEvents(node).addEventListener('removed', () => this._releaseNode(node));
+                tileEvents(node).addEventListener('hidden', () => labelsNode.hide());
+                tileEvents(node).addEventListener('removed', () => labelsNode.dispose());
 
                 if (labelsNode.needsAltitude) {
                     for (const elevationTile of node.material?.elevationTiles || []) {
@@ -491,7 +483,7 @@ abstract class LabelLayerBase extends GeometryLayer {
                     this.#removeCulledLabels(labelsNode);
                 }
 
-                this._onLabelsLoaded(labelsNode);
+                labelsNode.onLabelsLoaded();
             }
 
             node.layerUpdateState[this.id].noMoreUpdatePossible();
@@ -506,14 +498,14 @@ abstract class LabelLayerBase extends GeometryLayer {
     removeLabelsFromNodeRecursive(node: TileMesh) {
         node.children.forEach((c) => {
             const child = c as TileMesh;
-            // `_releaseNode` reads the link: release first, then drop it.
+            // The labels node is in the link: release it first, then drop it.
             this.removeLabelsFromNodeRecursive(child);
             if (child.link[this.id]) {
                 delete child.link[this.id];
             }
         });
 
-        this._releaseNode(node);
+        (node.link[this.id] as LabelsNode | undefined)?.dispose();
     }
 
     /**

@@ -1,8 +1,5 @@
-import * as THREE from 'three';
-import DEMUtils from 'Utils/DEMUtils';
-import { Coordinates } from '@itowns/geographic';
+import LabelBase from 'Core/LabelBase';
 
-const coord = new Coordinates('EPSG:4326');
 let rect;
 
 // set it once
@@ -24,25 +21,17 @@ if (typeof document !== 'undefined') {
 /**
  * An object that handles the display of a text and/or an icon, linked to a 3D
  * position. The content of the `Label` is managed through a DOM object, in a
- * `<div>` handled by the `Label2DRenderer`, unless it is built with
- * `options.instanced`.
+ * `<div>` handled by the `Label2DRenderer`.
  *
- * @property {boolean} isLabel - Used to checkout whether this object is a
- * Label. Default is true. You should not change this, as it is used internally
- * for optimisation.
- * @property {Element|undefined} content - The DOM object that contains the
- * content of the label. The style and the position are applied on this object.
- * All labels contain the `itowns-label` class, as well as a specific class
- * related to the layer linked to it: `itowns-label-[layer-id]` (replace
- * `[layer-id]` by the correct string).
- * @property {THREE.Vector3} position - The position in the 3D world of the
- * label.
- * @property {number} padding - sets the padding area on all four sides of an element at once.
- * @property {Coordinates} coordinates - The coordinates of the label.
- * @property {number} order - Order of the label that will be read from the
- * style. It helps sorting and prioritizing a Label during render.
+ * @extends LabelBase
+ *
+ * @property {Element} content - The DOM object that contains the content of the
+ * label. The style and the position are applied on this object. All labels
+ * contain the `itowns-label` class, as well as a specific class related to the
+ * layer linked to it: `itowns-label-[layer-id]` (replace `[layer-id]` by the
+ * correct string).
  */
-class Label extends THREE.Object3D {
+class Label extends LabelBase {
     /**
      * @param {Element|string} content - The content; can be a
      * string, with or without HTML tags in it, or it can be an Element.
@@ -52,20 +41,13 @@ class Label extends THREE.Object3D {
      * is applied, it cannot be changed directly. However, if it really needed,
      * it can be accessed through `label.content.style`, but it is highly
      * discouraged to do so.
-     * @param {object} [options] - Optional settings.
-     * @param {boolean} [options.instanced=false] - Build no DOM element: the
-     * label is drawn by the view's instanced label manager.
      */
-    constructor(content = '', coordinates, style = {}, options = {}) {
-        if (coordinates == undefined) {
-            throw new Error('coordinates are mandatory to add a Label');
-        }
-        // A fourth argument without `instanced` is the deprecated sprite sheet.
-        if (arguments.length > 3 && options?.instanced === undefined) {
+    constructor(content = '', coordinates, style = {}) {
+        if (arguments.length > 3) {
             console.warn('Deprecated argument sprites in Label constructor. Sprites must be configured in style argument.');
         }
 
-        super();
+        super(coordinates, style);
 
         let _visible = this.visible;
         // can't do an ES6 setter/getter here
@@ -73,9 +55,7 @@ class Label extends THREE.Object3D {
             set(v) {
                 if (v != _visible) { // avoid changing the style
                     _visible = v;
-                    if (this.content) {
-                        this.content.style.display = v ? 'block' : 'none';
-                    }
+                    this.content.style.display = v ? 'block' : 'none';
                     // TODO: add smooth transition for fade in/out
                 }
             },
@@ -84,88 +64,27 @@ class Label extends THREE.Object3D {
             },
         });
 
-        this.isLabel = true;
-        this.coordinates = coordinates;
-
-        this.projectedPosition = { x: 0, y: 0 };
-        this.boundaries = { left: 0, right: 0, top: 0, bottom: 0 };
-
-        if (options?.instanced !== true) {
-            if (typeof content === 'string') {
-                this.content = document.createElement('div');
-                this.content.textContent = style.text.field;
-            } else {
-                this.content = content.cloneNode(true);
-            }
-
-            this.content.classList.add('itowns-label');
-            this.content.style.userSelect = 'none';
-            this.content.style.position = 'absolute';
-        }
-
-        if (style.isStyle) {
-            this.anchor = style.getTextAnchorPosition();
-            this.styleOffset = style.text.offset;
-            if (this.content && typeof content === 'string') {
-                if (style.text.haloWidth > 0) {
-                    this.content.classList.add('itowns-stroke-single');
-                }
-                style.applyToHTML(this.content)
-                    .then((icon) => {
-                        if (icon) { // Not sure if that test is needed...
-                            this.icon = icon;
-                        }
-                    });
-            }
+        if (typeof content === 'string') {
+            this.content = document.createElement('div');
+            this.content.textContent = style.text.field;
         } else {
-            this.anchor = [0, 0];
-            this.styleOffset = [0, 0];
+            this.content = content.cloneNode(true);
         }
 
-        this.iconOffset = { left: 0, right: 0, top: 0, bottom: 0 };
+        this.content.classList.add('itowns-label');
+        this.content.style.userSelect = 'none';
+        this.content.style.position = 'absolute';
 
-        this.zoom = {
-            min: style.zoom && style.zoom.min != undefined ? style.zoom.min : 2,
-            max: style.zoom && style.zoom.max != undefined ? style.zoom.max : 24,
-        };
-
-        this.order = style.order || 0;
-        // Padding value, to avoid labels being too close to each other.
-        this.padding = 2;
-    }
-
-    /**
-     * Moves a label on the screen, using screen coordinates. It updates the
-     * boundaries as it moves it.
-     *
-     * @param {number} x - X coordinates in pixels, from left.
-     * @param {number} y - Y coordinates in pixels, from top.
-     */
-    updateProjectedPosition(x, y) {
-        const X = Math.round(x);
-        const Y = Math.round(y);
-        if (X != this.projectedPosition.x || Y != this.projectedPosition.y) {
-            this.projectedPosition.x = X;
-            this.projectedPosition.y = Y;
-
-            this.boundaries.left = x + this.offset.left - this.padding;
-            this.boundaries.right = x + this.offset.right + this.padding;
-            this.boundaries.top = y + this.offset.top - this.padding;
-            this.boundaries.bottom = y + this.offset.bottom + this.padding;
-
-            // The boundaries of the label are the union of the boundaries of the text
-            // and the boundaries of the icon, if it exists.
-            // Checking if this.icon is not only zeros is mandatory, to prevent case
-            // when a boundary is set to x or y coordinate
-            if (
-                this.iconOffset.left !== 0 || this.iconOffset.right !== 0
-                || this.iconOffset.top !== 0 || this.iconOffset.bottom !== 0
-            ) {
-                this.boundaries.left = Math.min(this.boundaries.left, x + this.iconOffset.left);
-                this.boundaries.right = Math.max(this.boundaries.right, x + this.iconOffset.right);
-                this.boundaries.top = Math.min(this.boundaries.top, y + this.iconOffset.top);
-                this.boundaries.bottom = Math.max(this.boundaries.bottom, y + this.iconOffset.bottom);
+        if (style.isStyle && typeof content === 'string') {
+            if (style.text.haloWidth > 0) {
+                this.content.classList.add('itowns-stroke-single');
             }
+            style.applyToHTML(this.content)
+                .then((icon) => {
+                    if (icon) { // Not sure if that test is needed...
+                        this.icon = icon;
+                    }
+                });
         }
     }
 
@@ -203,54 +122,6 @@ class Label extends THREE.Object3D {
                     bottom: Math.ceil(rect.y + rect.height),
                 };
             }
-        }
-    }
-
-    /**
-     * Sets the label's box around its anchor, `offset`, from the label's size.
-     *
-     * @param {number} width - The label width, in px.
-     * @param {number} height - The label height, in px.
-     */
-    setDimensions(width, height) {
-        const left = width * this.anchor[0] + this.styleOffset[0];
-        const top = height * this.anchor[1] + this.styleOffset[1];
-        this.offset = { left, top, right: left + width, bottom: top + height };
-    }
-
-    update3dPosition(crs) {
-        this.coordinates.as(crs, coord).toVector3(this.position);
-        this.updateMatrixWorld();
-    }
-
-    /**
-     * Sets the altitude of the label's coordinates from the elevation layer.
-     *
-     * @param {TiledGeometryLayer} layer - The layer holding the elevation.
-     * @param {TileMesh[]} [nodes] - The tiles to read first.
-     * @param {number} [readZ=DEMUtils.FAST_READ_Z] - `DEMUtils.FAST_READ_Z`, the
-     * nearest elevation sample, or `DEMUtils.PRECISE_READ_Z`, interpolated as
-     * the terrain is drawn.
-     */
-    updateElevationFromLayer(layer, nodes, readZ = DEMUtils.FAST_READ_Z) {
-        if (layer.attachedLayers.filter(l => l.isElevationLayer).length == 0) {
-            return;
-        }
-
-        let elevation = Math.max(0, DEMUtils.getElevationValueAt(layer, this.coordinates, readZ, nodes));
-
-        if (isNaN(elevation)) {
-            elevation = Math.max(0, DEMUtils.getElevationValueAt(layer, this.coordinates, readZ));
-        }
-
-        if (!isNaN(elevation) && elevation != this.coordinates.z) {
-            this.coordinates.z = elevation;
-        }
-    }
-
-    updateHorizonCullingPoint() {
-        if (this.horizonCullingPoint) {
-            this.getWorldPosition(this.horizonCullingPoint);
         }
     }
 }

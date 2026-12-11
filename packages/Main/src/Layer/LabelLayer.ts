@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import ObjectRemovalHelper from 'Process/ObjectRemovalHelper';
+import Label from 'Core/Label';
 import LabelLayerBase, { LabelsNode } from 'Layer/LabelLayerBase';
 
+import type { Coordinates } from '@itowns/geographic';
 import type TileMesh from 'Core/TileMesh';
 import type View from 'Core/View';
-import type { LayerLabel, LabelLayerBaseParameters } from 'Layer/LabelLayerBase';
+import type Label2DRenderer from 'Renderer/Label2DRenderer';
+import type { LabelLayerBaseParameters } from 'Layer/LabelLayerBase';
 
 /** A node in the tree data structure of label divs. */
 class DomNode {
@@ -40,34 +42,34 @@ class DomNode {
 /** A tile's element, holding the container of its labels. */
 type TileDomElements = DomNode & { labels: DomNode };
 
-/** A label of a {@link LabelLayer}, which always has an element. */
-type DomLayerLabel = LayerLabel & { content: Node };
-
 /**
  * The DOM labels of one tile: each label is a 3D child of the node, and its
- * element is in the node's labels container.
+ * element is in the node's labels container. The node is shown by adding it to
+ * the layer's `object3d`, whose nodes the `Label2DRenderer` places on each
+ * render.
  */
 class DomLabelsNode extends LabelsNode {
-    /** Set by `initializeDom`, once the tile's labels are loaded; removed with the tile. */
+    readonly layer: LabelLayer;
+    /** Set by `initialize`, once the tile's labels are read; removed with the tile. */
     domElements?: TileDomElements;
 
-    /**
-     * Creates the tile's element and its labels container, hidden.
-     *
-     * @returns The tile's element.
-     */
-    initializeDom(): TileDomElements {
-        const root = new DomNode();
-        const labels = new DomNode();
-        root.add(labels);
-        labels.dom.style.opacity = '0';
-        this.domElements = Object.assign(root, { labels });
-        return this.domElements;
+    constructor(node: TileMesh, layer: LabelLayer) {
+        super(node);
+        this.layer = layer;
+    }
+
+    // The children of the node are its labels.
+    get labels() {
+        return this.children as Label[];
+    }
+
+    labelCount() {
+        return this.children.length;
     }
 
     /**
      * @returns The container of the tile's labels.
-     * @throws {Error} Before `initializeDom`.
+     * @throws {Error} Before `initialize`.
      */
     labelsContainer(): DomNode {
         if (!this.domElements) {
@@ -76,26 +78,68 @@ class DomLabelsNode extends LabelsNode {
         return this.domElements.labels;
     }
 
-    // The children of the node are its labels.
-    get labels() {
-        return this.children as DomLayerLabel[];
-    }
-
-    labelCount() {
-        return this.children.length;
+    // Creates the tile's element in the element of its closest ancestor that
+    // has one: removing a tile's element removes its descendants' too. The
+    // labels container is displayed but transparent, so that the labels can be
+    // measured as they are added.
+    initialize() {
+        const root = new DomNode();
+        const labels = new DomNode();
+        root.add(labels);
+        labels.dom.style.opacity = '0';
+        this.domElements = Object.assign(root, { labels });
+        this.#findClosestDomElement(this.nodeParent).add(this.domElements);
     }
 
     // Adds the label as a child and its element to the container, then measures it.
-    addLabel(label: DomLayerLabel) {
+    addLabel(label: Label) {
         super.addLabel(label);
         this.add(label);
         this.labelsContainer().dom.append(label.content);
         label.initDimensions();
     }
 
-    removeLabel(label: DomLayerLabel) {
+    removeLabel(label: Label) {
         this.remove(label);
         this.labelsContainer().dom.removeChild(label.content);
+    }
+
+    discardLabel(label: Label) {
+        this.layer.label2dRenderer?.removeLabelDOM(label);
+    }
+
+    // Hidden until the 2D renderer shows the node's labels.
+    onLabelsLoaded() {
+        const labels = this.labelsContainer();
+        labels.hide();
+        labels.dom.style.opacity = '1.0';
+    }
+
+    show() {
+        this.layer.object3d.add(this);
+    }
+
+    // The 2D renderer hides the labels on its next render.
+    hide() {
+        this.layer.toHide.add(this);
+    }
+
+    dispose() {
+        if (this.domElements) {
+            this.domElements.dom.remove();
+            delete this.domElements;
+        }
+    }
+
+    // The element of the nearest ancestor tile that has one, or the layer's root.
+    #findClosestDomElement(node: THREE.Object3D): DomNode {
+        const parent = node.parent as TileMesh | null;
+        if (parent?.isTileMesh) {
+            return (parent.link[this.layer.id] as DomLabelsNode | undefined)?.domElements
+                || this.#findClosestDomElement(parent);
+        } else {
+            return this.layer.domElement;
+        }
     }
 }
 
@@ -110,6 +154,8 @@ class LabelLayer extends LabelLayerBase {
     readonly domElement: DomNode;
     /** Labels nodes the 2D renderer hides on its next render. */
     readonly toHide: THREE.Group;
+    /** The view's renderer of DOM labels, set when the layer is added to a view. */
+    label2dRenderer?: Label2DRenderer;
 
     /**
      * @param id - The layer id, unique in the view.
@@ -145,54 +191,32 @@ class LabelLayer extends LabelLayerBase {
     }
 
     /**
-     * @returns The labels nodes submitted to rendering, which the 2D renderer
-     * places.
+     * @returns The labels nodes shown, which the 2D renderer places.
      */
     get submittedLabelNodes() {
         return this.object3d.children as DomLabelsNode[];
     }
 
-    protected _createLabelsNode(node: TileMesh) {
-        return new DomLabelsNode(node);
+    _setup(view: View) {
+        this.label2dRenderer = view.mainLoop.gfxEngine.label2dRenderer;
+        this.label2dRenderer.registerLayer(this);
     }
 
-    protected _submitToRendering(labelsNode: DomLabelsNode) {
-        this.object3d.add(labelsNode);
-    }
-
-    protected _disallowToRendering(labelsNode: DomLabelsNode) {
-        this.toHide.add(labelsNode);
-    }
-
-    protected _attachLabelsNode(labelsNode: DomLabelsNode) {
-        this.#findClosestDomElement(labelsNode.nodeParent).add(labelsNode.initializeDom());
-    }
-
-    protected _discardLabel(label: LayerLabel, view: View) {
-        ObjectRemovalHelper.removeChildrenAndCleanupRecursively(this, label);
-        view.mainLoop.gfxEngine.label2dRenderer.removeLabelDOM(label);
-    }
-
-    protected _onLabelsLoaded(labelsNode: DomLabelsNode) {
-        // Shown by the 2D renderer once the node is submitted to rendering.
-        const labels = labelsNode.labelsContainer();
-        labels.hide();
-        labels.dom.style.opacity = '1.0';
-    }
-
-    protected _releaseNode(node: TileMesh) {
-        this.removeNodeDomElement(node);
-    }
-
-    // The element of the nearest ancestor tile that has one, or the layer's root.
-    #findClosestDomElement(node: THREE.Object3D): DomNode {
-        const parent = node.parent as TileMesh | null;
-        if (parent?.isTileMesh) {
-            return (parent.link[this.id] as DomLabelsNode | undefined)?.domElements
-                || this.#findClosestDomElement(parent);
-        } else {
-            return this.domElement;
+    // The tiles whose labels are shown add their node again on each update of
+    // the parent layer.
+    preUpdate(context: unknown, sources: Set<unknown>) {
+        if (sources.has(this.parent)) {
+            this.object3d.clear();
         }
+        super.preUpdate(context, sources);
+    }
+
+    protected _createLabelsNode(node: TileMesh) {
+        return new DomLabelsNode(node, this);
+    }
+
+    protected _createLabel(content: HTMLElement | string | undefined, coordinates: Coordinates): Label {
+        return new Label(content, coordinates, this.style);
     }
 
     /**
@@ -201,11 +225,7 @@ class LabelLayer extends LabelLayerBase {
      * @param node - The tile.
      */
     removeNodeDomElement(node: TileMesh) {
-        const labelsNode = node.link[this.id] as DomLabelsNode | undefined;
-        if (labelsNode?.domElements) {
-            labelsNode.domElements.dom.remove();
-            delete labelsNode.domElements;
-        }
+        (node.link[this.id] as DomLabelsNode | undefined)?.dispose();
     }
 
     /**
@@ -213,7 +233,8 @@ class LabelLayer extends LabelLayerBase {
      * @param clearCache - Whether to clear the layer cache too.
      */
     delete(clearCache?: boolean) {
-        this.domElement.dom.remove();
+        // Also removes the layer's root element from the page.
+        this.label2dRenderer?.unregisterLayer(this);
 
         super.delete(clearCache);
     }
