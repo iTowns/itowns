@@ -2,6 +2,7 @@
 // LegacyGLTFLoader for loading gltf 1.0 files taken from THREE v110 because it was removed in THREE v111 and maintained
 // since
 import * as THREE from 'three';
+const utf8Decoder = new TextDecoder();
 const threeExamples = {};
 /**
  * @author Rich Tibbett / https://github.com/richtr
@@ -54,7 +55,7 @@ threeExamples.LegacyGLTFLoader = ( function () {
             var content;
             var extensions = {};
 
-            var magic = THREE.LoaderUtils.decodeText( new Uint8Array( data, 0, 4 ) );
+            var magic = utf8Decoder.decode( new Uint8Array( data, 0, 4 ) );
 
             if ( magic === BINARY_EXTENSION_HEADER_DEFAULTS.magic ) {
 
@@ -63,7 +64,7 @@ threeExamples.LegacyGLTFLoader = ( function () {
 
             } else {
 
-                content = THREE.LoaderUtils.decodeText( new Uint8Array( data ) );
+                content = utf8Decoder.decode( new Uint8Array( data ) );
 
             }
 
@@ -361,7 +362,7 @@ threeExamples.LegacyGLTFLoader = ( function () {
         var headerView = new DataView( data, 0, BINARY_EXTENSION_HEADER_LENGTH );
 
         var header = {
-            magic: THREE.LoaderUtils.decodeText( new Uint8Array( data.slice( 0, 4 ) ) ),
+            magic: utf8Decoder.decode( new Uint8Array( data.slice( 0, 4 ) ) ),
             version: headerView.getUint32( 4, true ),
             length: headerView.getUint32( 8, true ),
             contentLength: headerView.getUint32( 12, true ),
@@ -383,7 +384,7 @@ threeExamples.LegacyGLTFLoader = ( function () {
         var contentArray = new Uint8Array( data, BINARY_EXTENSION_HEADER_LENGTH, header.contentLength );
 
         this.header = header;
-        this.content = THREE.LoaderUtils.decodeText( contentArray );
+        this.content = utf8Decoder.decode( contentArray );
         this.body = data.slice( BINARY_EXTENSION_HEADER_LENGTH + header.contentLength, header.length );
 
     }
@@ -393,7 +394,7 @@ threeExamples.LegacyGLTFLoader = ( function () {
         var bufferView = bufferViews[ shader.extensions[ EXTENSIONS.KHR_BINARY_GLTF ].bufferView ];
         var array = new Uint8Array( bufferView );
 
-        return THREE.LoaderUtils.decodeText( array );
+        return utf8Decoder.decode( array );
 
     };
 
