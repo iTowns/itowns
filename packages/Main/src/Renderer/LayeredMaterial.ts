@@ -7,6 +7,8 @@ import RenderMode from 'Renderer/RenderMode';
 import { RasterTile, RasterElevationTile, RasterColorTile } from './RasterTile';
 import { makeDataArrayRenderTarget } from './WebGLComposer';
 import { RenderTargetCache } from './RenderTargetCache';
+import Gradients from 'Utils/Gradients';
+import getGradientTexture from 'Utils/GradientTexture';
 
 const identityOffsetScale = new THREE.Vector4(0.0, 0.0, 1.0, 1.0);
 
@@ -24,10 +26,11 @@ export function unpack1K(color: THREE.Vector4Like, factor: number): number {
 }
 
 const samplersElevationCount = 1;
+const samplersGradientCount = 1;
 
 export function getMaxColorSamplerUnitsCount(): number {
     const maxSamplerUnitsCount = Capabilities.getMaxTextureUnitsCount();
-    return maxSamplerUnitsCount - samplersElevationCount;
+    return maxSamplerUnitsCount - samplersElevationCount - samplersGradientCount;
 }
 
 export const colorLayerEffects = {
@@ -35,6 +38,7 @@ export const colorLayerEffects = {
     removeLightColor: 1,
     removeWhiteColor: 2,
     customEffect: 3,
+    hypsometric: 4,
 } as const;
 
 /** GPU struct for color layers */
@@ -44,6 +48,7 @@ interface StructColorLayer {
     opacity: number;
     effect_parameter: number;
     effect_type: number;
+    valueRange: [number, number];
     transparent: boolean;
 }
 
@@ -67,6 +72,7 @@ const defaultStructLayers: Readonly<{
         opacity: 0,
         effect_parameter: 0,
         effect_type: colorLayerEffects.noEffect,
+        valueRange: [0, 1],
         transparent: false,
     },
     elevation: {
@@ -207,6 +213,8 @@ interface LayeredMaterialRawUniforms {
     overlayColor: THREE.Color;
     objectId: number;
     geoidHeight: number;
+
+    hypsoGradient: THREE.Texture | null;
 
     // > 0 produces gaps,
     // < 0 causes oversampling of textures
@@ -365,6 +373,8 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
             objectId: 0,
 
             geoidHeight: 0.0,
+
+            hypsoGradient: getGradientTexture(Gradients.SPECTRAL),
 
             // > 0 produces gaps,
             // < 0 causes oversampling of textures

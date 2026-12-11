@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RasterTile } from './RasterTile';
+import Capabilities from 'Core/System/Capabilities';
 
 // shader for copying a 2D texture to a framebuffer
 const copyTextureShader = {
@@ -51,6 +52,7 @@ export function makeDataArrayRenderTarget(
         depthBuffer: false, // No depth buffer needed for simple 2D texture copy
     });
     const arrayTexture = renderTarget.texture;
+    const hasFloat = tiles.some(t => t.textures.some(tex => tex?.type === THREE.FloatType));
 
     // Set up the quad for rendering
     if (!quad) {
@@ -97,11 +99,24 @@ export function makeDataArrayRenderTarget(
                 arrayTexture.minFilter = texture.minFilter;
                 arrayTexture.wrapS = texture.wrapS;
                 arrayTexture.wrapT = texture.wrapT;
-                arrayTexture.format = texture.format;
-                arrayTexture.type = texture.type;
-                arrayTexture.internalFormat = texture.internalFormat;
                 arrayTexture.anisotropy = texture.anisotropy;
                 arrayTexture.premultiplyAlpha = texture.premultiplyAlpha;
+
+                if (hasFloat) {
+                    // All layers share the same array: use a float format
+                    // so float rasters (e.g. elevation) are not clamped to [0, 1]
+                    arrayTexture.format = THREE.RGBAFormat;
+                    arrayTexture.type = THREE.FloatType;
+                    arrayTexture.internalFormat = 'RGBA32F';
+                    if (!Capabilities.isFloatTextureLinearFilteringSupported()) {
+                        arrayTexture.magFilter = THREE.NearestFilter;
+                        arrayTexture.minFilter = THREE.NearestFilter;
+                    }
+                } else {
+                    arrayTexture.format = texture.format;
+                    arrayTexture.type = texture.type;
+                    arrayTexture.internalFormat = texture.internalFormat;
+                }
                 setTexture = true;
             }
 

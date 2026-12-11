@@ -3,13 +3,16 @@ struct Layer {
     int crs;
     int effect_type;
     float effect_parameter;
+    vec2 valueRange;
     float opacity;
     bool transparent;
 };
 
 #include <itowns/custom_header_colorLayer>
 
-uniform sampler2DArray   colorTextures;
+uniform sampler2DArray  colorTextures;
+uniform sampler2D       hypsoGradient;
+
 uniform vec4        colorOffsetScales[NUM_FS_TEXTURES];
 uniform Layer       colorLayers[NUM_FS_TEXTURES];
 uniform int         colorTextureCount;
@@ -36,6 +39,11 @@ vec4 applyLightColorToInvisibleEffect(vec4 color, float intensity) {
     color.a *= 1.0 - pow(abs(a), intensity);
     color.rgb *= color.rgb * color.rgb;
     return color;
+}
+
+vec3 hypsometricTint(float h) {
+    h = clamp(h, 0., 1.);
+    return texture(hypsoGradient, vec2(h, 1. - h)).rgb;
 }
 
 #if defined(DEBUG)
@@ -73,6 +81,9 @@ vec4 getLayerColor(int textureOffset, sampler2DArray tex, vec4 offsetScale, Laye
             color = applyLightColorToInvisibleEffect(color, layer.effect_parameter);
         } else if (layer.effect_type == 2) {
             color = applyWhiteToInvisibleEffect(color);
+        } else if (layer.effect_type == 4) {
+            float h = (color.r - layer.valueRange.x) / (layer.valueRange.y - layer.valueRange.x);
+            color.rgb = hypsometricTint(h);
         }
     }
     color.a *= layer.opacity;

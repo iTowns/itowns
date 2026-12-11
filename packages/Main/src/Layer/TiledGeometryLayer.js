@@ -7,6 +7,7 @@ import ObjectRemovalHelper from 'Process/ObjectRemovalHelper';
 import { getColorLayersIdOrderedBySequence } from 'Layer/ImageryLayers';
 import { CACHE_POLICIES } from 'Core/Scheduler/Cache';
 import { RenderTargetCache } from 'Renderer/RenderTargetCache';
+import Gradients from 'Utils/Gradients';
 
 const subdivisionVector = new THREE.Vector3();
 const boundingSphereCenter = new THREE.Vector3();
@@ -19,6 +20,8 @@ const boundingSphereCenter = new THREE.Vector3();
  * @property {boolean} hideSkirt (default false) - Used to hide the skirt (tile borders).
  * Useful when the layer opacity < 1
  * @property {RenderTargetCache} renderTargetCache - Manages render target caching and disposal
+ * @property {Array<[number, THREE.Color]>} hypsoGradient - Color gradient used by
+ * hypsometric tint color layers. (default: Gradients.SPECTRAL)
  *
  * @extends GeometryLayer
  */
@@ -57,6 +60,8 @@ class TiledGeometryLayer extends GeometryLayer {
      * available using `layer.name` or something else depending on the property
      * name.
      * @param {Source} [config.source] - Description and options of the source.
+     * @param {Array<[number, THREE.Color]>} [config.hypsoGradient=Gradients.SPECTRAL] - Color gradient used by
+     * hypsometric tint color layers (\effect_type `4`), shared by all of them.
      *
      * @throws {Error} `object3d` must be a valid `THREE.Object3d`.
      */
@@ -72,6 +77,7 @@ class TiledGeometryLayer extends GeometryLayer {
             segments,
             disableSkirt = false,
             materialOptions = {},
+            hypsoGradient = Gradients.SPECTRAL,
             ...configGeometryLayer
         } = config;
 
@@ -138,6 +144,8 @@ class TiledGeometryLayer extends GeometryLayer {
         this.tileMatrixSets = tileMatrixSets;
 
         this.materialOptions = materialOptions;
+
+        this.hypsoGradient = hypsoGradient;
 
         /*
          * @type {boolean}
