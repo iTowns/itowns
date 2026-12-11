@@ -7,6 +7,13 @@ import { applyStyle, rebuildMeshTopology } from 'Converter/Feature2Mesh';
 
 const coord = new Coordinates('EPSG:4326', 0, 0, 0);
 
+// A subdivided tile keeps displaying its features until the features of all
+// its visible children are loaded, so that features never vanish while zooming.
+function childrenFeaturesReady(layer, node) {
+    return node.children.every(c => !c.visible ||
+        c.layerUpdateState[layer.id]?.hasFinished());
+}
+
 export default {
     update(context, layer, node) {
         if (!node.parent && node.children.length) {
@@ -15,7 +22,8 @@ export default {
             return;
         }
 
-        if (!(node.visible && node.material.visible)) {
+        if (!node.visible ||
+            (!node.material.visible && childrenFeaturesReady(layer, node))) {
             return;
         }
 
@@ -62,7 +70,9 @@ export default {
         let extentsDestination = node.getExtentsByProjection(layer.source.crs);
         let zoomDest;
         if (!extentsDestination) {
-            extentsDestination = [node.extent]; // of type Extent
+            // clone: the zoom is set on the destination extent, not on the tile's own extent
+            extentsDestination = [node.extent.clone()]; // of type Extent
+            extentsDestination[0].zoom = node.level;
             zoomDest = node.level;
         } else {
             zoomDest = extentsDestination[0].zoom;

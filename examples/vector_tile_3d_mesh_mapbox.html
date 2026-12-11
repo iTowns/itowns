@@ -107,14 +107,7 @@
             const buildingsSource = new itowns.VectorTilesSource({
                 style: 'mapbox://styles/mapbox/streets-v8',
                 accessToken: 'pk.eyJ1IjoiZnRvcm9tYW5vZmYiLCJhIjoiY2xrc2Zpa2o3MDQxNTNxcG5sczJyaTlncyJ9.5KFKdMLIiy-b_fAjSVhjCQ',
-                filter: (layer) => {
-                    if (layer.id !== 'building') {
-                        return false;
-                    }
-                    // Force opaque: iTowns can't evaluate Mapbox's zoom-based fade.
-                    layer.paint['fill-opacity'] = 1;
-                    return true;
-                },
+                filter: layer => layer.id === 'building',
             });
 
             // Get buildings ground elevation
@@ -128,8 +121,9 @@
             var buildingsLayer = new itowns.FeatureGeometryLayer('VTBuilding',{
                 batchId: function (property, featureId) { return featureId; },
                 source: buildingsSource,
+                // Mapbox's building fill-opacity is 0 below zoom 16 and 1 from zoom 16.
                 zoom: {
-                    min: 15,
+                    min: 16,
                 },
                 style: {
                     fill: {

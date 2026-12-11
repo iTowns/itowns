@@ -39,6 +39,7 @@ describe('FeatureProcessing', function () {
             const node = {
                 parent: { id: 'parent' },
                 visible: true,
+                material: { visible: true },
                 layerUpdateState: {},
                 link: {},
             };
@@ -84,6 +85,7 @@ describe('FeatureProcessing', function () {
             const node = {
                 parent: { id: 'parent' },
                 visible: true,
+                material: { visible: true },
                 layerUpdateState: {},
                 link: {},
             };

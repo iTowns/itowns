@@ -1243,8 +1243,8 @@ export default {
             style = this?.style || (options.style ? new Style(options.style) : defaultStyle);
 
             context.setCollection(collection);
-            options.zoom = to.zoom;
-            context.setZoom(to.zoom);
+            options.zoom = to?.zoom;
+            context.setZoom(to?.zoom);
 
             const features = collection.features;
             if (!features || features.length == 0) { return; }
