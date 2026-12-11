@@ -89,6 +89,9 @@ const worldPosition = new THREE.Vector3();
  * It is instantiated in `c3DEngine`, as another renderer to handles Labels.
  */
 class Label2DRenderer {
+    /** The label layers whose labels this renderer places. */
+    #layers = [];
+
     constructor() {
         this.domElement = document.createElement('div');
         this.domElement.style.overflow = 'hidden';
@@ -126,13 +129,34 @@ class Label2DRenderer {
         this.grid.resize();
     }
 
+    /**
+     * Adds a layer whose labels this renderer places, and its root element to
+     * the page.
+     *
+     * @param {LabelLayer} layer - The layer.
+     */
     registerLayer(layer) {
+        this.#layers.push(layer);
         this.domElement.appendChild(layer.domElement.dom);
+    }
+
+    /**
+     * Stops placing the labels of a layer, and removes its root element from
+     * the page.
+     *
+     * @param {LabelLayer} layer - The layer.
+     */
+    unregisterLayer(layer) {
+        const index = this.#layers.indexOf(layer);
+        if (index > -1) {
+            this.#layers.splice(index, 1);
+        }
+        layer.domElement.dom.remove();
     }
 
     render(scene, camera) {
         const tileLayer = this.infoTileLayer?.layer;
-        const labelLayers = tileLayer?.attachedLayers.filter(l => l.isLabelLayer && l.visible) || [];
+        const labelLayers = tileLayer ? this.#layers.filter(l => l.visible) : [];
         if (labelLayers.length == 0) { return; }
         this.grid.reset();
 
