@@ -231,6 +231,7 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     private _visibleNodes = new Set<PointCloudNode>();
     private _visibilityTextureNeedsUpdate = true;
     private _visibilityTextureData: { data: Uint8Array; nodeToIndex: Map<PointCloudNode, number> } | undefined;
+    private _adaptiveSizeEnabled = false;
 
     /**
      * Constructs a new instance of point cloud layer.
@@ -397,6 +398,9 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
                     elt.obj.visible = false;
                     // voxelOBB is used by the adaptive point size shader: it must be in the same local frame as the points
                     elt.voxelOBB.projOBB(elt.source.crs, this.crs);
+                    if (this._adaptiveSizeEnabled) {
+                        this.setAdaptiveSizeUniformsCallback(elt, pts);
+                    }
 
                     if (!elt.visible) {
                         elt.notVisibleSince = Date.now();
@@ -535,54 +539,71 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
         }
 
         // @ts-expect-error PointsMaterial is not typed yet
-        if (this.root && (this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE)) {
-            if (this._visibilityTextureNeedsUpdate || this._visibilityTextureData === undefined) {
-                this._visibilityTextureData =
-                    computeVisibilityTextureData(this.root, Array.from(this._visibleNodes));
-                this._visibilityTextureNeedsUpdate = false;
-            }
+        const adaptiveSize = this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE;
+        if (adaptiveSize !== this._adaptiveSizeEnabled) {
+            this.toggleAdaptiveSize(adaptiveSize);
+        }
 
-            const { data: textureData, nodeToIndex } = this._visibilityTextureData;
+        if (this.root && this._adaptiveSizeEnabled && this._visibilityTextureNeedsUpdate) {
+            this._visibilityTextureData =
+                computeVisibilityTextureData(this.root, Array.from(this._visibleNodes));
+            this._visibilityTextureNeedsUpdate = false;
 
             // @ts-expect-error PointsMaterial is not typed yet
             const vnt = this.material.visibleNodes;
             const data = vnt.image.data;
             data.fill(0);
-            data.set(textureData);
+            data.set(this._visibilityTextureData.data);
             vnt.needsUpdate = true;
-
-            // Use box3D (projected in the local geometry coordinate frame) for
-            // nodeSize and bboxMin, because the vertex shader positions are
-            // expressed in that same local frame after CRS reprojection and
-            // quaternion rotation applied by the parsers.
-
-            for (const pts of this.group.children) {
-                const node = pts.userData.node;
-                const nodeStartOffset = nodeToIndex.get(node);
-
-                if (nodeStartOffset === undefined) {
-                    continue;
-                }
-
-                const nodeSize = node.voxelOBB.box3D.getSize(new THREE.Vector3());
-                const nodeSpacing = node.pointSpacing;
-                const bboxMin = node.voxelOBB.box3D.min.clone();
-
-                pts.onBeforeRender = (_renderer, _scene, _camera, _geometry, material) => {
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeStartOffset.value = nodeStartOffset;
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeSize.value.copy(nodeSize);
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeSpacing.value = nodeSpacing;
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeBBoxMin.value.copy(bboxMin);
-                    // @ts-expect-error Material is not typed yet
-                    material.uniformsNeedUpdate = true;
-                };
-            }
         }
         this.dispatchEvent({ type: 'post-update' });
+    }
+
+    // The adaptive size mode needs per-node uniforms and a visibility texture.
+    // They are only set up while this mode is active, and torn down when
+    // switching to another mode.
+    private toggleAdaptiveSize(enabled: boolean) {
+        this._adaptiveSizeEnabled = enabled;
+        this._visibilityTextureNeedsUpdate = true;
+        if (!enabled) {
+            this._visibilityTextureData = undefined;
+        }
+
+        for (const obj of this.group.children) {
+            const pts = obj as THREE.Points;
+            if (enabled) {
+                this.setAdaptiveSizeUniformsCallback(pts.userData.node, pts);
+            } else {
+                pts.onBeforeRender = THREE.Object3D.prototype.onBeforeRender;
+            }
+        }
+    }
+
+    // Per-node uniforms of the adaptive size mode are set right before each
+    // draw call since all nodes share the same material. Only the offset of
+    // the node in the visibility texture changes between frames.
+    private setAdaptiveSizeUniformsCallback(node: PointCloudNode, pts: THREE.Points) {
+        // Use box3D (projected in the local geometry coordinate frame) for
+        // nodeSize and bboxMin, because the vertex shader positions are
+        // expressed in that same local frame after CRS reprojection and
+        // quaternion rotation applied by the parsers.
+        const nodeSize = node.voxelOBB.box3D.getSize(new THREE.Vector3());
+        const nodeBBoxMin = node.voxelOBB.box3D.min.clone();
+        const nodeSpacing = node.pointSpacing;
+
+        pts.onBeforeRender = (_renderer, _scene, _camera, _geometry, material) => {
+            const nodeStartOffset = this._visibilityTextureData?.nodeToIndex.get(node);
+            if (nodeStartOffset === undefined) { return; }
+
+            // @ts-expect-error Material is not typed yet
+            const uniforms = material.uniforms;
+            uniforms.nodeStartOffset.value = nodeStartOffset;
+            uniforms.nodeSize.value.copy(nodeSize);
+            uniforms.nodeSpacing.value = nodeSpacing;
+            uniforms.nodeBBoxMin.value.copy(nodeBBoxMin);
+            // @ts-expect-error Material is not typed yet
+            material.uniformsNeedUpdate = true;
+        };
     }
 
     // @ts-expect-error Layer and Picking are not typed yet
