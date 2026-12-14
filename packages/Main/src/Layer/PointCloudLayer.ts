@@ -53,6 +53,7 @@ export interface PointCloudLayerParameters {
     minAngleRange?: number;
     maxAngleRange?: number;
     material?: THREE.Material;
+    gradient?: [number, THREE.Color][];
     /**
      * The displaying mode of the points. Values are specified in
      * `PointsMaterial`.
@@ -305,7 +306,10 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             // @ts-expect-error PointsMaterial is not typed yet
             this.material.angleRange = new THREE.Vector2(this.minAngleRange, this.maxAngleRange);
             // @ts-expect-error PointsMaterial is not typed yet
-            this.material = new PointsMaterial(this.material);
+            this.material = new PointsMaterial({
+                ...this.material,
+                ...(config.gradient ? { gradient: config.gradient } : {}),
+            });
         }
 
         // @ts-expect-error PointsMaterial is not typed yet

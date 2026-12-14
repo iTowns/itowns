@@ -141,7 +141,8 @@ describe('Viewer', function () {
         // In that case, the maximum color sampler count is computed.
         renderer.context.getProgramParameter = () => true;
         Capabilities.updateCapabilities(renderer);
-        assert.equal(getMaxColorSamplerUnitsCount(), 41);
+        assert.equal(getMaxColorSamplerUnitsCount(), 40);
+        // samplersElevationCount = 1&& samplersGradientCount = 1;
 
         // Simulate a failure of linkProgram by making getProgramParameter return false.
         // In that case, throw an error.

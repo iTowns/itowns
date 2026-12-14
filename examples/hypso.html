@@ -1,0 +1,71 @@
+<html>
+    <head>
+        <title>Itowns - Hypso</title>
+
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+        <script type="importmap">
+        {
+            "imports": {
+                "itowns": "../dist/itowns.js",
+                "debug": "../dist/debug.js",
+                "dat": "https://unpkg.com/dat.gui@0.7.9/build/dat.gui.module.js",
+                "GuiTools": "./jsm/GUI/GuiTools.js",
+                "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/"
+            }
+        }
+        </script>
+
+        <link rel="stylesheet" type="text/css" href="css/example.css">
+
+    </head>
+    <body>
+        <div id="viewerDiv"></div>
+        <script type="module">
+
+            import GuiTools from 'GuiTools';
+            import * as itowns from 'itowns';
+            import * as THREE from 'three';
+            import * as debug from 'debug';
+
+            const placement = {
+                coord: new itowns.Coordinates('EPSG:4326', 2.351323, 48.856712),
+                range: 25000000,
+            }
+            const viewerDiv = document.getElementById('viewerDiv');
+            const view = new itowns.GlobeView(viewerDiv, placement);
+
+            const debugMenu = new GuiTools('menuDiv', view);
+            debug.createTileDebugUI(debugMenu.gui, view);
+
+            function addColor(config) {
+                config.source = new itowns.WMTSSource(config.source);
+                view.addLayer(
+                    new itowns.ColorLayer('Ortho', config),
+                ).then(debugMenu.addLayerGUI.bind(debugMenu));
+            }
+            itowns.Fetcher.json('./layers/JSONLayers/Ortho.json').then(addColor);
+
+            // CUSTOM gradient. The SPECTRAL gradient will be used by default if not specified.
+            view.tileLayer.hypsoGradient = [[0, new THREE.Color(0x0000ff)],[1, new THREE.Color(0xff0000)]];
+
+            function addElevation(config) {
+                config.source = new itowns.WMTSSource(config.source);
+                config.effect_type = 4;
+                config.minValueRange = 0;
+                config.maxValueRange = 2000;
+                view.addLayer(
+                    new itowns.ColorLayer(config.id, config),
+                ).then(debugMenu.addLayerGUI.bind(debugMenu));
+            }
+            itowns.Fetcher.json('./layers/JSONLayers/IGN_MNT_HIGHRES.json').then(addElevation);
+
+            window.view = view;
+            window.itowns = itowns;
+            window.debugMenu = debugMenu;
+
+        </script>
+    </body>
+</html>

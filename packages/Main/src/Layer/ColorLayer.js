@@ -2,6 +2,7 @@ import RasterLayer from 'Layer/RasterLayer';
 import { RasterColorTile } from 'Renderer/RasterTile';
 import { deprecatedColorLayerOptions } from 'Core/Deprecated/Undeprecator';
 import Style from 'Core/Style';
+import { colorLayerEffects } from 'Renderer/LayeredMaterial';
 
 /**
  * Fires when the visiblity of the layer has changed.
@@ -38,12 +39,15 @@ import Style from 'Core/Style';
  * - `3`: custom shader effect: set `ShaderChunk.customBodyColorLayer` and
  *   `ShaderChunk.customHeaderColorLayer` to add your own glsl code in
  *   respectively the color layer function body and at top-level.
+ * - `4`: hypsometic tints
  * @property {number} effect_parameter - value used as parameter of certain type
  * of effects. If `effect_type` equals:
  * - `0`: unused.
  * - `1`: used to amplify the transparency effect.
  * - `2`: unused.
  * - `3`: could be used by your own glsl code.
+ * - `4`: unused.
+ * @property {[number, number]} valueRange - `[min, max]` raster values mapped to the gradient (effect_type `4`).
  *
  * @extends RasterLayer
  */
@@ -70,7 +74,10 @@ class ColorLayer extends RasterLayer {
      * - `1`: light color to invisible effect.
      * - `2`: white color to invisible effect.
      * - `3`: custom shader effect (defined `ShaderChunk.customBodyColorLayer` and `ShaderChunk.customHeaderColorLayer`).
+     * - `4`: applly hypsometric tints.
      * @param {number} [config.effect_parameter=1.0] - amount value used with effect applied on raster color.
+     * @param {number} [config.minValueRange] - min value to set the range [hypso].
+     * @param {number} [config.maxValueRange] - max value to set the range [hypso].
      * @param {(boolean | object)} [config.addLabelLayer] - Used to indicate
      * whether this layer can display labels from the data. For example, it
      * needs to be set for vector tile layers if you want to display labels.
@@ -107,6 +114,8 @@ class ColorLayer extends RasterLayer {
         const {
             effect_type = 0,
             effect_parameter = 1.0,
+            minValueRange,
+            maxValueRange,
             transparent,
             addLabelLayer = false,
             mergeFeatures = true,
@@ -147,6 +156,13 @@ class ColorLayer extends RasterLayer {
 
         this.effect_type = effect_type;
         this.effect_parameter = effect_parameter;
+        // for effect_type = 4
+        this.valueRange = [minValueRange ?? 0, maxValueRange ?? 1];
+
+        if (effect_type === colorLayerEffects.hypsometric
+            && (minValueRange === undefined || maxValueRange === undefined)) {
+            console.warn(this.id, '(hypsometric tint): minValueRange AND maxValueRange SHOULD be defined.');
+        }
 
         // Feature options
         this.buildExtent = true;

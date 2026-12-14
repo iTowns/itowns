@@ -50,6 +50,14 @@ export default {
         }
 
         if (layer.isColorLayer) {
+            // Float rasters (e.g. BIL) are DataTextures with flipY = false (elevation
+            // convention), whereas color layers expect image orientation.
+            if (
+                texture.isDataTexture && texture.type === THREE.FloatType
+                && !texture.flipY
+            ) {
+                texture.flipY = true;
+            }
             return textureColorLayer(texture, layer);
         } else if (layer.isElevationLayer) {
             if (texture.flipY) {

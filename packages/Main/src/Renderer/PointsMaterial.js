@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import PointsVS from 'Renderer/Shader/PointsVS.glsl';
 import PointsFS from 'Renderer/Shader/PointsFS.glsl';
 import CommonMaterial from 'Renderer/CommonMaterial';
-import { createContext2D } from 'Utils/CanvasUtils';
 import Gradients from 'Utils/Gradients';
+import getGradientTexture from 'Utils/GradientTexture';
 
 export const PNTS_MODE = {
     COLOR: 0,
@@ -78,37 +78,6 @@ const DiscreteScheme = {
     },
 };
 
-// Taken from Potree. Copyright (c) 2011-2020, Markus Schütz All rights reserved.
-// https://github.com/potree/potree/blob/develop/src/materials/PointCloudMaterial.js
-function generateGradientTexture(gradient) {
-    const size = 64;
-
-    // create canvas
-    const context = createContext2D(size, size);
-
-    // draw gradient
-    context.rect(0, 0, size, size);
-    const ctxGradient = context.createLinearGradient(0, 0, size, size);
-
-    for (let i = 0; i < gradient.length; i++) {
-        const step = gradient[i];
-
-        ctxGradient.addColorStop(step[0], `#${step[1].getHexString()}`);
-    }
-
-    context.fillStyle = ctxGradient;
-    context.fill();
-
-    const texture = new THREE.CanvasTexture(context.canvas);
-    texture.needsUpdate = true;
-
-    texture.minFilter = THREE.LinearFilter;
-    texture.wrap = THREE.RepeatWrapping;
-    texture.repeat = 2;
-
-    return texture;
-}
-
 function recomputeTexture(scheme, texture, nbClass) {
     const data = texture.image.data;
     const width = texture.image.width;
@@ -153,26 +122,28 @@ class PointsMaterial extends THREE.ShaderMaterial {
      * @param      {number}  [options.size=1] point size
      * @param      {number}  [options.mode=PNTS_MODE.COLOR]  display mode.
      * @param      {number}  [options.shape=PNTS_SHAPE.CIRCLE]  rendered points shape.
-     * @param      {THREE.Vector4}  [options.overlayColor=new THREE.Vector4(0, 0, 0, 0)]  overlay color.
+     * @param  {THREE.Vector4}  [options.overlayColor=new THREE.Vector4(0, 0, 0, 0)]  overlay color.
      * @param      {Scheme}  [options.classificationScheme]  LUT for point classification colorization.
      * @param      {Scheme}  [options.discreteScheme]  LUT for other discret point values colorization.
-     * @param      {string}  [options.gradient]  Descrition of the gradient to use for continuous point values.
-     *                          (Default value will be the 'SPECTRAL' gradient from Utils/Gradients)
+     * @param      {Array<[number, THREE.Color]>}  [options.gradient=Gradients.SPECTRAL] - Color gradient used for continuous point values (see `Utils/Gradients`).
      * @param      {number}  [options.sizeMode=PNTS_SIZE_MODE.VALUE]  point cloud size mode. Only 'VALUE' or 'ATTENUATED' or 'ADAPTIVE' are possible.
      * VALUE use constant size, ATTENUATED compute size depending on distance from point to camera and ADAPTIVE computes the point size on a per-point basis rather than on a per-node basis.
      * **Warning:** ADAPTIVE work only if point cloud is an octree
      * @param      {number}  [options.minAttenuatedSize=3]  minimum scale used by 'ATTENUATED' size mode
      * @param      {number}  [options.maxAttenuatedSize=10]  maximum scale used by 'ATTENUATED' size mode
+     * @param  {THREE.Vector2}  [options.intensityRange=new THREE.Vector2(1, 65536)]  intensity range (default value will be [1, 65536] if not defined at Layer level).
+     * @param  {THREE.Vector2}  [options.elevationRange=new THREE.Vector2(0, 1000)]  elevation range (default value will be [0, 1000] if not defined at Layer level).
+     * @param  {THREE.Vector2}  [options.angleRange=new THREE.Vector2(-90, 90)]  scan angle range (default value will be [-90, 90] if not defined at Layer level).
      *
-     * @property {object} options - options for the PointsMaterial.
-     * @property {THREE.Vector2}  [options.intensityRange=new THREE.Vector2(1, 65536)]  intensity range (default value will be [1, 65536] if not defined at Layer level).
-     * @property {THREE.Vector2}  [options.elevationRange=new THREE.Vector2(0, 1000)]  elevation range (default value will be [0, 1000] if not defined at Layer level).
-     * @property {THREE.Vector2}  [options.angleRange=new THREE.Vector2(-90, 90)]  scan angle range (default value will be [-90, 90] if not defined at Layer level).
+     * @property {THREE.Vector2}  intensityRange  intensity range (default value will be [1, 65536] if not defined at Layer level).
+     * @property {THREE.Vector2}  elevationRange  elevation range (default value will be [0, 1000] if not defined at Layer level).
+     * @property {THREE.Vector2}  angleRange  scan angle range (default value will be [-90, 90] if not defined at Layer level).
      * @property {Scheme}  classificationScheme - Color scheme for point classification values.
      * @property {Scheme}  discreteScheme - Color scheme for all other discrete values.
-     * @property {object}  gradients - Descriptions of all available gradients.
-     * @property {object}  gradient - Description of the gradient to use for display.
-     * @property {THREE.CanvasTexture}  gradientTexture - The texture generate from the choosen gradient.
+     * @property {object}  gradients - All available gradient descriptions (see `Utils/Gradients`).
+     * @property {Array<[number, THREE.Color]>}  gradient - Description of the gradient to use for display.
+     *                      (Default value will be the 'SPECTRAL' gradient from Utils/Gradients)
+     * @property {THREE.CanvasTexture}  gradientTexture - The texture generated from the chosen gradient.
      *
      * @example
      * // change color category classification
@@ -181,12 +152,6 @@ class PointsMaterial extends THREE.ShaderMaterial {
      * pointMaterial.recomputeClassification();
      */
     constructor(options = {}) {
-        const gradients = {
-            ...options.gradient,
-            ...Gradients,
-        };
-        options.gradient = Object.values(gradients)[0];
-
         const {
             intensityRange = new THREE.Vector2(1, 65536),
             elevationRange = new THREE.Vector2(0, 1000),
@@ -199,7 +164,7 @@ class PointsMaterial extends THREE.ShaderMaterial {
             sizeMode = PNTS_SIZE_MODE.ATTENUATED,
             minAttenuatedSize = 3,
             maxAttenuatedSize = 10,
-            gradient,
+            gradient = Gradients.SPECTRAL,
             gamma = 1.0,
             scale = 0.05 * 0.5 / Math.tan(1.0 / 2.0),
             ambientBoost = 0.0,
@@ -222,7 +187,10 @@ class PointsMaterial extends THREE.ShaderMaterial {
         this.vertexShader = PointsVS;
         this.fragmentShader = PointsFS;
 
-        this.gradients = gradients;
+        this.gradients = {
+            ...(options.gradient ? { CUSTOM: options.gradient } : {}),
+            ...Gradients,
+        };
         this.gradientTexture = new THREE.CanvasTexture();
 
         CommonMaterial.setDefineMapping(this, 'PNTS_MODE', PNTS_MODE);
@@ -461,7 +429,7 @@ class PointsMaterial extends THREE.ShaderMaterial {
     }
 
     set gradient(value) {
-        this.gradientTexture = generateGradientTexture(value);
+        this.gradientTexture = getGradientTexture(value);
     }
 }
 
