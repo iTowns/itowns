@@ -480,26 +480,44 @@ describe('PointCloudLayer', function () {
             assert.ok(texture.version > version, 'Expected texture to be uploaded');
         });
 
-        it('sets up adaptive size callbacks only while the adaptive size mode is active', function () {
+        it('sets up the adaptive size callback on the material only while the adaptive size mode is active', function () {
             layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.VALUE });
+            layer.root = createNode({ numPoints: 100, sse: 1 });
+            layer.root.voxelOBB = layer.root.clampOBB;
+            const defaultCallback = THREE.Material.prototype.onBeforeRender;
+
+            layer.postUpdate();
+            assert.strictEqual(layer.material.onBeforeRender, defaultCallback);
+
+            layer.material.sizeMode = PNTS_SIZE_MODE.ADAPTIVE;
+            layer.postUpdate();
+            assert.notStrictEqual(layer.material.onBeforeRender, defaultCallback);
+
+            layer.material.sizeMode = PNTS_SIZE_MODE.ATTENUATED;
+            layer.postUpdate();
+            assert.strictEqual(layer.material.onBeforeRender, defaultCallback);
+            assert.strictEqual(layer._visibilityTextureData, undefined);
+        });
+
+        it('feeds the per-node adaptive size uniforms from the drawn object', function () {
+            layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
             layer.root = createNode({ numPoints: 100, sse: 1 });
             layer.root.voxelOBB = layer.root.clampOBB;
             const pts = new THREE.Points();
             pts.userData.node = layer.root;
-            layer.group.add(pts);
-            const defaultCallback = THREE.Object3D.prototype.onBeforeRender;
 
+            layer._candidateNodes.push(layer.root);
             layer.postUpdate();
-            assert.strictEqual(pts.onBeforeRender, defaultCallback);
+            layer.material.onBeforeRender(null, null, null, null, pts);
 
-            layer.material.sizeMode = PNTS_SIZE_MODE.ADAPTIVE;
-            layer.postUpdate();
-            assert.notStrictEqual(pts.onBeforeRender, defaultCallback);
-
-            layer.material.sizeMode = PNTS_SIZE_MODE.ATTENUATED;
-            layer.postUpdate();
-            assert.strictEqual(pts.onBeforeRender, defaultCallback);
-            assert.strictEqual(layer._visibilityTextureData, undefined);
+            const uniforms = layer.material.uniforms;
+            assert.strictEqual(
+                uniforms.nodeStartOffset.value,
+                layer._visibilityTextureData.nodeToIndex.get(layer.root),
+            );
+            assert.strictEqual(uniforms.nodeSpacing.value, layer.root.pointSpacing);
+            assert.ok(uniforms.nodeSize.value.equals(layer.root.voxelOBB.box3D.getSize(new THREE.Vector3())));
+            assert.ok(uniforms.nodeBBoxMin.value.equals(layer.root.voxelOBB.box3D.min));
         });
     });
 
