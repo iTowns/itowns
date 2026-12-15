@@ -53,7 +53,7 @@ var extent = new itowns.Extent( 'EPSG:3946',
 // `viewerDiv` will contain iTowns' rendering area (`<canvas>`)
 var viewerDiv = document.getElementById('viewerDiv');
 
-// Instanciate PlanarView*
+// Instantiate PlanarView*
 var cameraCoord = new itowns.Coordinates('EPSG:3946', 1841980,
     5175682, 3000)
 var view = new itowns.PlanarView(viewerDiv, extent, { placement: {
@@ -198,7 +198,7 @@ The final code to do so is the following :
             // `viewerDiv` will contain iTowns' rendering area (`<canvas>`)
             var viewerDiv = document.getElementById('viewerDiv');
 
-            // Instanciate PlanarView*
+            // Instantiate PlanarView*
             var cameraCoord = new itowns.Coordinates('EPSG:3946', 1841980,
                 5175682, 3000)
             var view = new itowns.PlanarView(viewerDiv, extent, { placement: {

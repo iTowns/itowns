@@ -61,9 +61,9 @@ It is also possible to create your own source and/or your own parser to read and
 It was earlier mentioned that data are displayed as [`Layers`]{@link Layer} within iTowns. 
 Several specific types of `Layers` exist, the use of which depends on the data to display :
 
-- `{@link ColorLayer}` can be used to display raster graphics or vector data that needs to be rasterized to be projected on the ground (left picture in the table bellow),
-- `{@link ElevationLayer}` can be used to display 3D elevation models (center picture in the table bellow),
-- `{@link GeometryLayer}` can be used to display 2D vector data or 3D objects, such as geometric shapes or buildings modelling (right picture in the table bellow).
+- `{@link ColorLayer}` can be used to display raster graphics or vector data that needs to be rasterized to be projected on the ground (left picture in the table below),
+- `{@link ElevationLayer}` can be used to display 3D elevation models (center picture in the table below),
+- `{@link GeometryLayer}` can be used to display 2D vector data or 3D objects, such as geometric shapes or buildings modelling (right picture in the table below).
 - `{@link FeatureGeometryLayer}` is a pre-configured `{@link GeometryLayer}` which simplifies its implementation in given cases (e.g. to extrude 3D buildings).
 - `{@link PointCloudLayer}` can be used to display 3D point clouds. Any point cloud formats are supported as long as the corresponding `Source` is provided.
 Some point clouds formats such as Potree, Las and Entwine already have parsers defined in itowns that you can use. For 3D Tiles point clouds (pnts), use
@@ -83,7 +83,7 @@ Note that `{@link ColorLayer}` and `{@link ElevationLayer}` don't have their own
 ## Style
 
 ITowns can display vector data in two ways : the data can be displayed in a `{@link View}` as 3D objects, or as entities that are projected on the ground.
-You can see bellow pictures illustrating the two cases.
+You can see below pictures illustrating the two cases.
 
 | ![flattened vector data](images/Fundamentals-4.png) | ![3d vector data](images/Fundamentals-5.png) |
 | :---: | :---: |
@@ -117,7 +117,7 @@ The content of the label will be the content stored in the data under the `name`
 When vector data are flattened on the ground, they are displayed in a `{@link ColorLayer}`. 
 In that case, the data basically consist in polygons, lines or points.
 Their appearance can be adjusted by modifying the `{@link Style}` of the `{@link ColorLayer}`. 
-Yet, their positioning can't be modified since it is computed so that tey appear projected on the ground.
+Yet, their positioning can't be modified since it is computed so that they appear projected on the ground.
 
 &rarr;[**`Visit tutorial`**]{@tutorial Vector-data-on-ground}
 
