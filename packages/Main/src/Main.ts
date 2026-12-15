@@ -5,7 +5,7 @@
  * @category API
  */
 const conf = {
-    version: '2.47.1-next.1',
+    version: '2.47.1-next.2',
 };
 
 export const REVISION = conf.version;
