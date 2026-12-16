@@ -7,12 +7,23 @@ import { insertSignificantValuesFromParent, computeMinMaxElevation } from 'Parse
 
 export const EMPTY_TEXTURE_ZOOM = -1;
 
-function materialCommandQueuePriorityFunction(material) {
-    // We know that 'node' is visible because commands can only be
-    // issued for visible nodes.
-    // TODO: need priorization of displayed nodes
-    // Then prefer displayed node over non-displayed one
-    return material.visible ? 100 : 10;
+const boundingSphereCenter = new THREE.Vector3();
+const subdivisionVector = new THREE.Vector3();
+
+function materialCommandQueuePriorityFunction(material, requester, view) {
+    const basePriority = material.visible ? 100000 : 10000;
+    const camera3D = view?.camera?.camera3D;
+    if (!camera3D || !requester?.boundingSphere) {
+        return basePriority;
+    }
+
+    subdivisionVector.setFromMatrixScale(requester.matrixWorld);
+    boundingSphereCenter.copy(requester.boundingSphere.center).applyMatrix4(requester.matrixWorld);
+    const distance = Math.max(
+        0.0,
+        camera3D.position.distanceTo(boundingSphereCenter) - requester.boundingSphere.radius * subdivisionVector.x);
+
+    return basePriority / (distance + 1.0);
 }
 
 function refinementCommandCancellationFn(cmd) {
@@ -41,7 +52,7 @@ function buildCommand(tile, extentsSource, requester, view) {
         extentsSource: extentsSource.map(t => (tile.layer.source.hasData(t) ? t : undefined)),
         extentsDestination: tile.tiles,
         requester,
-        priority: materialCommandQueuePriorityFunction(requester.material),
+        priority: materialCommandQueuePriorityFunction(requester.material, requester, view),
         earlyDropFunction: refinementCommandCancellationFn,
         partialLoading: true,
     };
