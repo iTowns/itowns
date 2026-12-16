@@ -64,8 +64,7 @@ class C3DTExtensions {
         if (this[extensionName] && this[extensionName][type]) {
             return this[extensionName][type];
         } else {
-            console.error(`${'No extension manager registered for' +
-            ' extension '} ${extensionName} and for class ${type}`);
+            console.error(`No extension manager registered for extension ${extensionName} and for class ${type}`);
         }
     }
 

@@ -133,7 +133,7 @@ const loadExample = async (url, screenshotName) => {
     }
 
     if (pageErrors.length > 0) {
-        const err = new Error(`page ${url} encoutered ${pageErrors.length} error(s):\n` +
+        const err = new Error(`page ${url} encountered ${pageErrors.length} error(s):\n` +
             `${pageErrors.map((e, i) => `\t${i + 1}. ${e.message.replaceAll('\n', '\n\t    ')}`).join('\n')}`,
         { cause: pageErrors[0] });
         throw err;
@@ -151,7 +151,7 @@ const loadExample = async (url, screenshotName) => {
             await page.evaluate(() => {
                 itowns.CameraUtils.stop(view, view.camera3D);
             });
-            console.warn('         -> Camera motion had been stopped');
+            console.warn('         -> Camera motion has been stopped');
             try {
                 await initializeLayers();
             } catch {

@@ -446,7 +446,7 @@ class Extent {
      */
     union(extent: Extent) {
         if (extent.crs != this.crs) {
-            throw new Error('unsupported union between 2 diff crs');
+            throw new Error('unsupported union between 2 different crs');
         }
         if (this.west === Infinity) {
             this.copy(extent);

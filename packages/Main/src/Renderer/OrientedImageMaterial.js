@@ -80,7 +80,7 @@ class OrientedImageMaterial extends THREE.ShaderMaterial {
         // verify that number of textures doesn't exceed GPU capabilities
         const maxTexturesUnits = Capabilities.getMaxTextureUnitsCount();
         if (this.defines.ORIENTED_IMAGES_COUNT > maxTexturesUnits) {
-            console.warn(`OrientedImageMaterial: Can't project ${cameras.length} textures, because it's more than GPU capabilities maximum texture units (${maxTexturesUnits})`);
+            console.warn(`OrientedImageMaterial: Can't project ${cameras.length} textures, because it exceeds the GPU maximum texture units (${maxTexturesUnits})`);
 
             // Clamp number of textures used
             this.defines.ORIENTED_IMAGES_COUNT = maxTexturesUnits - 1;

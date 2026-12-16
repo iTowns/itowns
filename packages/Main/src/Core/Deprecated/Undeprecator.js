@@ -27,7 +27,7 @@ export const deprecatedParsingOptionsToNewOne = (options) => {
         newOptions.out.crs = options.crsOut;
         newOptions.out.mergeFeatures = options.mergeFeatures;
         if (options.withAltitude && options.withNormal) {
-            console.warn('Parsing options withAltitude and withNormal is deprecated, use out.structure: 2d or 3d.');
+            console.warn('Parsing options withAltitude and withNormal are deprecated, use out.structure: 2d or 3d.');
             newOptions.out.structure = '3d';
         } else {
             newOptions.out.structure = '2d';
@@ -75,7 +75,7 @@ export const deprecatedFeature2MeshOptions = (options) => {
 
 export const deprecatedC3DEngineWebGLOptions = (options) => {
     if (options.isWebGL2 === false) {
-        console.error('WebGL1 support ended in 2.43.0. Falling-back to the WebGL2 renderer.');
+        console.error('WebGL1 support ended in 2.43.0. Falling back to the WebGL2 renderer.');
     }
 };
 

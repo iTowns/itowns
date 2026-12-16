@@ -66,7 +66,7 @@ describe('GeotiffParser', function () {
 
             const error = {
                 name: 'Error',
-                message: 'Unsuported data format/bitsPerSample combination',
+                message: 'Unsupported data format/bitsPerSample combination',
             };
             assert.throws(() => selectDataType(1, 64), error);
             assert.throws(() => selectDataType(2, 64), error);

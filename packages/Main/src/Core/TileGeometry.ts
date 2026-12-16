@@ -149,7 +149,7 @@ export class TileGeometry extends THREE.BufferGeometry {
     public increaseRefCount(): void {
         if (this._refCount === null) {
             throw new Error('[TileGeometry::increaseRefCount] '
-                + 'Tried to increment an unitialized reference count.');
+                + 'Tried to increment an uninitialized reference count.');
         }
         this._refCount.count++;
     }

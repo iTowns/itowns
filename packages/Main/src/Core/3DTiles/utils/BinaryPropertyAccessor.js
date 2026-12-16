@@ -73,10 +73,10 @@ function binaryPropertyAccessor(buffer, batchLength, byteOffset, componentType, 
         throw new Error('byteOffset is mandatory to parse binary property.');
     }
     if (!componentTypeBytesSize[componentType]) {
-        throw new Error(`Uknown component type: ${componentType}. Cannot access binary property.`);
+        throw new Error(`Unknown component type: ${componentType}. Cannot access binary property.`);
     }
     if (!typeComponentsNumber[type]) {
-        throw new Error(`Uknown type: ${type}. Cannot access binary property.`);
+        throw new Error(`Unknown type: ${type}. Cannot access binary property.`);
     }
 
     const typeNb = typeComponentsNumber[type];

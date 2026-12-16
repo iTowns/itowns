@@ -748,7 +748,7 @@ class Style extends EventDispatcher {
             if (txtrCtx.fillStyle.setTransform) {
                 txtrCtx.fillStyle.setTransform(matrix.scale(invCtxScale));
             } else {
-                console.warn('Raster pattern isn\'t completely supported on Ie and edge', txtrCtx.fillStyle);
+                console.warn('Raster pattern isn\'t completely supported on IE and Edge', txtrCtx.fillStyle);
             }
         } else if (txtrCtx.fillStyle !== this.fill.color) {
             txtrCtx.fillStyle = this.fill.color;

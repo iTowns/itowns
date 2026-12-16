@@ -115,7 +115,7 @@ class FileSource extends Source {
      */
     constructor(source) {
         if (source.parsedData) {
-            console.warn('FileSource parsedData parameter is deprecated, use features instead of.');
+            console.warn('FileSource parsedData parameter is deprecated, use features instead.');
             source.features = source.features || source.parsedData;
         }
         if (source.projection) {

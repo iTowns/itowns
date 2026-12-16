@@ -92,7 +92,7 @@ class Scale extends Widget {
         } else {
             console.warn(
                 'The \'view\' linked to scale widget is neither a \'GlobeView\' nor a \'PlanarView\'. The ' +
-                'scale wont automatically update. You can implement its update automation using \'Scale.update\' ' +
+                'scale won\'t automatically update. You can implement its update automation using \'Scale.update\' ' +
                 'method.',
             );
         }

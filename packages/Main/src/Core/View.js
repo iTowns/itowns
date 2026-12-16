@@ -68,7 +68,7 @@ function _preprocessLayer(view, layer, parentLayer) {
     } else if (layer.labelEnabled || layer.addLabelLayer) {
         if (layer.labelEnabled) {
             // eslint-disable-next-line no-console
-            console.info('layer.labelEnabled is deprecated use addLabelLayer, instead of');
+            console.info('layer.labelEnabled is deprecated, use addLabelLayer instead.');
         }
         // Because the features are shared between layer and labelLayer.
         layer.buildExtent = true;
@@ -175,7 +175,7 @@ class View extends THREE.EventDispatcher {
      */
     constructor(crs, viewerDiv, options = {}) {
         if (!viewerDiv) {
-            throw new Error('Invalid viewerDiv parameter (must non be null/undefined)');
+            throw new Error('Invalid viewerDiv parameter (must not be null/undefined)');
         }
 
         super();
@@ -380,10 +380,10 @@ class View extends THREE.EventDispatcher {
             parentLayer.attach(layer);
         } else {
             if (typeof (layer.update) !== 'function') {
-                return layer._reject(new Error('Cant add GeometryLayer: missing a update function'));
+                return layer._reject(new Error('Can\'t add GeometryLayer: missing an update function'));
             }
             if (typeof (layer.preUpdate) !== 'function') {
-                return layer._reject(new Error('Cant add GeometryLayer: missing a preUpdate function'));
+                return layer._reject(new Error('Can\'t add GeometryLayer: missing a preUpdate function'));
             }
 
             this.#layers.push(layer);
@@ -426,7 +426,7 @@ class View extends THREE.EventDispatcher {
 
             // Detach layer if it's attached
             if (parentLayer && !parentLayer.detach(layer)) {
-                throw new Error(`Error to detach ${layerId} from ${parentLayer.id}`);
+                throw new Error(`Failed to detach ${layerId} from ${parentLayer.id}`);
             } else if (parentLayer == undefined) {
                 // Remove layer from viewer
                 this.#layers.splice(this.#layers.findIndex(l => l.id == layerId), 1);
@@ -755,7 +755,7 @@ class View extends THREE.EventDispatcher {
             }
             if (source.isGeometryLayer) {
                 if (!source.ready) {
-                    console.warn('view.pickObjectAt : layer is not ready : ', source);
+                    console.warn('view.pickObjectAt: layer is not ready: ', source);
                     continue;
                 }
 

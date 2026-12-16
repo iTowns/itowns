@@ -227,7 +227,7 @@ class PlanarControls extends THREE.EventDispatcher {
             options.zoomFactor = options.zoomFactor || options.zoomInFactor || 1 / options.zoomOutFactor;
         }
         if (options.zoomFactor === 0) {
-            console.warn('Controls zoomFactor parameter can not be equal to 0. Its value will be set to default.');
+            console.warn('Controls zoomFactor parameter cannot be equal to 0. Its value will be set to default.');
             options.zoomFactor = defaultOptions.zoomFactor;
         }
         this.zoomInFactor = options.zoomFactor || defaultOptions.zoomFactor;

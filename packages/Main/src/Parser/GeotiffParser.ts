@@ -59,7 +59,7 @@ function selectDataType(format: number, bitsPerSample: number) {
         default:
             break;
     }
-    throw Error('Unsuported data format/bitsPerSample combination');
+    throw Error('Unsupported data format/bitsPerSample combination');
 }
 
 
