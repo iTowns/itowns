@@ -133,7 +133,7 @@ class C3DTilesLayer extends GeometryLayer {
         if (config.pntsMode) {
             const exists = Object.values(PNTS_MODE).includes(config.pntsMode);
             if (!exists) {
-                console.warn("The points cloud mode doesn't exist. Use 'COLOR' or 'CLASSIFICATION' instead.");
+                console.warn("The point cloud mode doesn't exist. Use 'COLOR' or 'CLASSIFICATION' instead.");
             } else {
                 this.pntsMode = config.pntsMode;
             }
@@ -142,7 +142,7 @@ class C3DTilesLayer extends GeometryLayer {
         if (config.pntsShape) {
             const exists = Object.values(PNTS_SHAPE).includes(config.pntsShape);
             if (!exists) {
-                console.warn("The points cloud point shape doesn't exist. Use 'CIRCLE' or 'SQUARE' instead.");
+                console.warn("The point cloud point shape doesn't exist. Use 'CIRCLE' or 'SQUARE' instead.");
             } else {
                 this.pntsShape = config.pntsShape;
             }
@@ -150,7 +150,7 @@ class C3DTilesLayer extends GeometryLayer {
 
         if (config.pntsSizeMode) {
             const exists = Object.values(PNTS_SIZE_MODE).includes(config.pntsSizeMode);
-            if (!exists) { console.warn("The points cloud size mode doesn't exist. Use 'VALUE' or 'ATTENUATED' instead."); } else { this.pntsSizeMode = config.pntsSizeMode; }
+            if (!exists) { console.warn("The point cloud size mode doesn't exist. Use 'VALUE' or 'ATTENUATED' instead."); } else { this.pntsSizeMode = config.pntsSizeMode; }
         }
 
         /** @type {Style | null} */
@@ -168,7 +168,7 @@ class C3DTilesLayer extends GeometryLayer {
         this.tilesC3DTileFeatures = new Map();
 
         if (config.onTileContentLoaded) {
-            console.warn('DEPRECATED onTileContentLoaded should not be passed at the contruction, use C3DTILES_LAYER_EVENTS.ON_TILE_CONTENT_LOADED event instead');
+            console.warn('DEPRECATED onTileContentLoaded should not be passed at the construction, use C3DTILES_LAYER_EVENTS.ON_TILE_CONTENT_LOADED event instead');
             this.addEventListener(C3DTILES_LAYER_EVENTS.ON_TILE_CONTENT_LOADED, config.onTileContentLoaded);
         }
 

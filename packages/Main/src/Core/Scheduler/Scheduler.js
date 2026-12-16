@@ -117,7 +117,7 @@ function _instanciateQueue() {
                     const isQueueEmpty = this.counters.pending === 0 && this.counters.executing === 0;
 
                     if (isQueueEmpty && this.errors.unlogged.length > 0) {
-                        console.error(`${this.errors.unlogged.length} others errors:`, this.errors.unlogged);
+                        console.error(`${this.errors.unlogged.length} other errors:`, this.errors.unlogged);
                         this.errors.unlogged = [];
                     }
                 });
@@ -269,7 +269,7 @@ Scheduler.prototype.execute = function execute(command) {
  */
 Scheduler.prototype.addProtocolProvider = function addProtocolProvider(protocol, provider) {
     if (typeof (provider.executeCommand) !== 'function') {
-        throw new Error(`Can't add provider for ${protocol}: missing a executeCommand function.`);
+        throw new Error(`Can't add provider for ${protocol}: missing an executeCommand function.`);
     }
 
     this.providers[protocol] = provider;

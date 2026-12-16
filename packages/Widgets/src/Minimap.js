@@ -81,7 +81,7 @@ class Minimap extends Widget {
             );
         }
         if (!layer.isColorLayer) {
-            throw new Error('\'layer\' parameter form \'Minimap\' constructor should be a \'ColorLayer\'.');
+            throw new Error('\'layer\' parameter for \'Minimap\' constructor should be a \'ColorLayer\'.');
         }
 
         super(view, options, DEFAULT_OPTIONS);

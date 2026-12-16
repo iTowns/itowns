@@ -87,7 +87,7 @@ class ElevationLayer extends RasterLayer {
         this.noDataValue = noDataValue;
 
         if (config.zmin || config.zmax) {
-            console.warn('Config using zmin and zmax are deprecated, use {clampValues: {min, max}} structure.');
+            console.warn('Config using zmin and zmax is deprecated, use {clampValues: {min, max}} structure.');
         }
 
         /**

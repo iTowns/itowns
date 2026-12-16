@@ -596,7 +596,7 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
     public addRasterTile(rasterTile: RasterTile) {
         if (this.getTile(rasterTile.id)) {
             console.warn(
-                'Layer "{layer.id}" already present in material, overwriting.',
+                `Layer "${rasterTile.layer.id}" already present in material, overwriting.`,
             );
         }
 
