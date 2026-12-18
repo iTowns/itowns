@@ -29,6 +29,9 @@ export const PNTS_SIZE_MODE = {
     ADAPTIVE: 2,
 };
 
+// Number of texels of the visible nodes texture used by the adaptive size mode
+const VISIBLE_NODES_TEXTURE_WIDTH = 2048;
+
 const white = new THREE.Color(1.0,  1.0,  1.0);
 
 /**
@@ -275,11 +278,12 @@ class PointsMaterial extends THREE.ShaderMaterial {
         textureVisi.magFilter = THREE.NearestFilter;
         CommonMaterial.setUniformProperty(this, 'visibilityTexture', textureVisi);
 
-        const dataNodes = new Uint8Array(2048 * 4);
-        const visibleNodesTexture = new THREE.DataTexture(dataNodes, 2048, 1, THREE.RGBAFormat);
+        const dataNodes = new Uint8Array(VISIBLE_NODES_TEXTURE_WIDTH * 4);
+        const visibleNodesTexture = new THREE.DataTexture(dataNodes, VISIBLE_NODES_TEXTURE_WIDTH, 1, THREE.RGBAFormat);
         visibleNodesTexture.needsUpdate = true;
         visibleNodesTexture.magFilter = THREE.NearestFilter;
         CommonMaterial.setUniformProperty(this, 'visibleNodes', visibleNodesTexture);
+        this.defines.VISIBLE_NODES_TEXTURE_WIDTH = VISIBLE_NODES_TEXTURE_WIDTH;
 
         // Classification and other discrete values scheme
         this.classificationScheme = classificationScheme;

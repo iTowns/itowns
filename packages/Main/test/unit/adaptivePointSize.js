@@ -118,5 +118,23 @@ describe('Adaptive point size', function () {
             assert.deepStrictEqual(reconstructed.get(childAA), [], 'reconstructed childAA has no children');
             assert.deepStrictEqual(reconstructed.get(childAB), [], 'reconstructed childAB has no children');
         });
+
+        it('encodes at most maxNodes nodes, dropping the deepest ones', function () {
+            const root   = createNode(0, 0, 0, 0);
+            const childA = createNode(1, 0, 0, 0);
+            const childB = createNode(1, 1, 0, 0);
+            const childAA = createNode(2, 0, 0, 0);
+            root.add(childA);
+            root.add(childB);
+            childA.add(childAA);
+
+            const visibleNodes = new Set([root, childA, childB, childAA]);
+            const { data, nodeToIndex } = computeVisibilityTextureData(root, visibleNodes, 3);
+
+            assert.deepStrictEqual([...nodeToIndex.keys()], [root, childA, childB]);
+            assert.strictEqual(data.length, 3 * 4);
+            // childAA is not encoded, so childA has no visible child.
+            assert.strictEqual(data[4], 0, 'childA R channel');
+        });
     });
 });
