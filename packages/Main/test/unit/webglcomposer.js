@@ -1,7 +1,9 @@
 import assert from 'assert';
 import * as THREE from 'three';
 import Tile from 'Core/Tile/Tile';
-import { drawMap, compositionPasses } from 'Renderer/WebGLComposer';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { spy } from 'sinon';
+import { drawMap } from 'Renderer/WebGLComposer';
 import {
     materialUnit,
     materialMercatorToWGS84,
@@ -30,6 +32,7 @@ function createRecordingRenderer() {
                 target: current,
                 material: mesh.material,
                 premultipliedTexture: mesh.material.uniforms?.premultipliedTexture?.value,
+                opacity: mesh.material.uniforms?.opacity?.value,
             });
         },
         getClearColor: target => target.copy(clearColor),
@@ -62,45 +65,122 @@ describe('drawMap with composition passes', function () {
     const tileA = new Tile('EPSG:4326', 3, 1, 1);
     const tileB = new Tile('EPSG:4326', 3, 1, 2);
 
-    function setPassesEnabled(enabled) {
-        compositionPasses.forEach((pass) => { pass.enabled = enabled; });
+    function createPass(enabled = true) {
+        const pass = new Pass();
+        pass.enabled = enabled;
+        pass.render = spy();
+        return pass;
     }
 
-    afterEach(() => setPassesEnabled(false));
+    function createRasterWithLayerPass(opacity, layerPass) {
+        const raster = createRasterTiles(tileA)[0];
+        raster.opacity = opacity;
+        raster.customPass = layerPass;
+        return raster;
+    }
 
-    it('never draws an effect on the screen and ends in the tile render target', () => {
-        setPassesEnabled(true);
+    it('applies the tile pass once, from the composed imagery into the tile render target', () => {
         const { renderer, writes } = createRecordingRenderer();
         const renderTarget = createTileRenderTarget(tileA);
+        const tilePass = createPass();
 
-        drawMap(renderTarget, createRasterTiles(tileA), renderer);
+        drawMap(renderTarget, createRasterTiles(tileA), renderer, tilePass);
 
-        assert.ok(writes.length > 1);
-        assert.ok(writes.every(target => target !== null));
-        assert.equal(writes[writes.length - 1], renderTarget);
+        assert.ok(tilePass.render.calledOnce);
+        const [, writeBuffer, readBuffer] = tilePass.render.firstCall.args;
+        assert.equal(writeBuffer, renderTarget);
+        assert.notEqual(readBuffer, renderTarget);
+        assert.ok(writes.every(target => target !== renderTarget));
     });
 
     it('does not write into the previous tile render target', () => {
-        setPassesEnabled(true);
         const { renderer, writes } = createRecordingRenderer();
         const renderTargetA = createTileRenderTarget(tileA);
         const renderTargetB = createTileRenderTarget(tileB);
+        const tilePass = createPass();
 
-        drawMap(renderTargetA, createRasterTiles(tileA), renderer);
+        drawMap(renderTargetA, createRasterTiles(tileA), renderer, tilePass);
         writes.length = 0;
-        drawMap(renderTargetB, createRasterTiles(tileB), renderer);
+        drawMap(renderTargetB, createRasterTiles(tileB), renderer, tilePass);
 
         assert.ok(!writes.includes(renderTargetA));
-        assert.equal(writes[writes.length - 1], renderTargetB);
+        assert.equal(tilePass.render.secondCall.args[1], renderTargetB);
     });
 
-    it('draws directly into the tile render target when the passes are disabled', () => {
+    it('draws directly into the tile render target when no pass is enabled', () => {
         const { renderer, writes } = createRecordingRenderer();
         const renderTarget = createTileRenderTarget(tileA);
+        const tilePass = createPass(false);
 
+        drawMap(renderTarget, createRasterTiles(tileA), renderer, tilePass);
         drawMap(renderTarget, createRasterTiles(tileA), renderer);
 
-        assert.deepEqual(writes, [renderTarget]);
+        assert.ok(tilePass.render.notCalled);
+        assert.ok(writes.every(target => target === renderTarget));
+    });
+
+    it('applies a raster pass only to that raster, then blends it with the raster opacity', () => {
+        const { renderer, draws } = createRecordingRenderer();
+        const renderTarget = createTileRenderTarget(tileA);
+        const layerPass = createPass();
+        const layeredRaster = createRasterWithLayerPass(0.5, layerPass);
+        const plainRaster = createRasterTiles(tileA)[0];
+
+        drawMap(renderTarget, [layeredRaster, plainRaster], renderer);
+
+        assert.ok(layerPass.render.calledOnce);
+        assert.deepEqual(draws.filter(d => d.opacity === 0.5).length, 1);
+        assert.equal(draws[draws.length - 1].target, renderTarget);
+    });
+
+    it('projects each raster once in layer order, the layer pass between its raster and the next', () => {
+        const { renderer, draws } = createRecordingRenderer();
+        const renderTarget = createTileRenderTarget(tileA);
+        const layerPass = createPass();
+        const calls = [];
+        layerPass.render = () => calls.push(`pass@${draws.length}`);
+        const first = createRasterTiles(tileA)[0];
+        const second = createRasterWithLayerPass(1, layerPass);
+        const third = createRasterTiles(tileA)[0];
+
+        drawMap(renderTarget, [first, second, third], renderer);
+
+        // first (1 draw), second projection (1 draw) then its pass and its blend, third (1 draw)
+        assert.deepEqual(calls, ['pass@2']);
+        assert.equal(draws.length, 4);
+        assert.equal(draws[0].target, renderTarget);
+        assert.notEqual(draws[1].target, renderTarget);
+        assert.equal(draws[2].target, renderTarget);
+        assert.equal(draws[3].target, renderTarget);
+    });
+
+    it('draws all the textures of a raster in a single projection with its output extent', () => {
+        const { renderer, draws } = createRecordingRenderer();
+        const renderTarget = createTileRenderTarget(tileA);
+        const raster = createRasterTiles(tileA)[0];
+        const second = new THREE.Texture();
+        second.extent = tileA;
+        raster.textures.push(second);
+
+        drawMap(renderTarget, [raster], renderer);
+
+        assert.equal(draws.length, 2);
+        assert.ok(draws.every(d => d.material === materialUnit));
+        assert.equal(materialUnit.uniforms.opacity.value, 1);
+    });
+
+    it('applies the tile pass after the layer passes', () => {
+        const { renderer } = createRecordingRenderer();
+        const renderTarget = createTileRenderTarget(tileA);
+        const order = [];
+        const layerPass = createPass();
+        const tilePass = createPass();
+        layerPass.render = () => order.push('layer');
+        tilePass.render = () => order.push('tile');
+
+        drawMap(renderTarget, [createRasterWithLayerPass(1, layerPass)], renderer, tilePass);
+
+        assert.deepEqual(order, ['layer', 'tile']);
     });
 });
 

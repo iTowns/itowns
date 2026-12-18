@@ -6,7 +6,7 @@ import OBB from 'Renderer/OBB';
 import ColorLayer from 'Layer/ColorLayer';
 import Source from 'Source/Source';
 import { STRATEGY_MIN_NETWORK_TRAFFIC } from 'Layer/LayerUpdateStrategy';
-import { RasterColorTile } from 'Renderer/RasterTile';
+import { RasterTile } from 'Renderer/RasterTile';
 import { LayeredMaterial } from 'Renderer/LayeredMaterial';
 
 describe('updateLayeredMaterialNodeImagery', function () {
@@ -59,7 +59,7 @@ describe('updateLayeredMaterialNodeImagery', function () {
     const node = new TileMesh(geom, material, layer, extent, 0);
     const tiles = node.getExtentsByProjection(layer.crs);
 
-    const nodeLayer = new RasterColorTile(layer, tiles);
+    const nodeLayer = new RasterTile(layer, tiles);
 
     material.getTile = () => nodeLayer;
 

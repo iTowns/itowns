@@ -99,6 +99,10 @@ export class RasterTile extends THREE.EventDispatcher {
         return this.layer.visible;
     }
 
+    get customPass() {
+        return this.layer.customPass;
+    }
+
     get maxLevel() {
         return this.tiles[0].zoom;
     }
@@ -245,20 +249,6 @@ export class RasterTile extends THREE.EventDispatcher {
  * @category Renderer
  */
 
-export class RasterColorTile extends RasterTile {
-    get effect_type() {
-        return this.layer.effect_type;
-    }
-    get effect_parameter() {
-        return this.layer.effect_parameter;
-    }
-    get transparent() {
-        return this.layer.transparent;
-    }
-}
-/**
- * @category Renderer
- */
 
 export class RasterElevationTile extends RasterTile {
     constructor(layer, tiles) {

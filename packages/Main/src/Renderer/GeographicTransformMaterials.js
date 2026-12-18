@@ -36,7 +36,12 @@ class GeographicTransformMaterial extends THREE.ShaderMaterial {
     setTexture(tDiffuse) {
         this.uniforms.tDiffuse.value = tDiffuse;
         this.uniforms.premultipliedTexture.value = tDiffuse.premultiplyAlpha;
-        tDiffuse.extent.toExtent(tDiffuse.extent.crs, inputExtent);
+        // A render target texture (e.g. a layer pass output) carries an Extent, a raster carries a Tile.
+        if (tDiffuse.extent instanceof Extent) {
+            tDiffuse.extent.as(tDiffuse.extent.crs, inputExtent);
+        } else {
+            tDiffuse.extent.toExtent(tDiffuse.extent.crs, inputExtent);
+        }
         this.outputExtent.transformToParent(inputExtent.as(this.outputExtent.crs, extent), this.uniforms.mapTransform.value);
     }
 
