@@ -37,13 +37,19 @@ function encodeChildrenVisibility(node: PointCloudNode, nodeIndex: number,
 // Encoding the octree hierarchy in breadth-first order
 // into a texture for adaptive point size rendering
 // Explanation p36: https://www.cg.tuwien.ac.at/research/publications/2016/SCHUETZ-2016-POT/SCHUETZ-2016-POT-thesis.pdf
-export function computeVisibilityTextureData(root: PointCloudNode, visibleNodes: PointCloudNode[]) {
-    const visibleSet = new Set(visibleNodes);
+// At most `maxNodes` nodes are encoded: since the traversal is breadth-first,
+// the deepest visible nodes are the ones left out.
+export function computeVisibilityTextureData(
+    root: PointCloudNode,
+    visibleNodes: ReadonlySet<PointCloudNode> | readonly PointCloudNode[],
+    maxNodes = Infinity,
+) {
+    const visibleSet = visibleNodes instanceof Set ? visibleNodes : new Set(visibleNodes);
 
     const nodeToIndex = new Map<PointCloudNode, number>();
     const queue: PointCloudNode[] = [root];
     let index = 0;
-    while (queue.length > 0) {
+    while (queue.length > 0 && index < maxNodes) {
         const node = queue.shift() as PointCloudNode;
         if (!visibleSet.has(node)) {
             continue;
@@ -54,7 +60,7 @@ export function computeVisibilityTextureData(root: PointCloudNode, visibleNodes:
         }
     }
 
-    const data = new Uint8Array(visibleNodes.length * 4);
+    const data = new Uint8Array(nodeToIndex.size * 4);
 
     for (const [node, nodeIndex] of nodeToIndex) {
         const { minOffset, childVisibilityMask } =

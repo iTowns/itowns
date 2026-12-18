@@ -519,6 +519,50 @@ describe('PointCloudLayer', function () {
             assert.ok(uniforms.nodeSize.value.equals(layer.root.voxelOBB.box3D.getSize(new THREE.Vector3())));
             assert.ok(uniforms.nodeBBoxMin.value.equals(layer.root.voxelOBB.box3D.min));
         });
+        it('moves the adaptive size callback to the new material when the material is replaced', function () {
+            const oldMaterial = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+            layer.material = oldMaterial;
+            layer.root = createNode({ numPoints: 100, sse: 1 });
+            layer.postUpdate();
+            const callback = oldMaterial.onBeforeRender;
+
+            const newMaterial = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+            layer.material = newMaterial;
+            layer._candidateNodes.push(layer.root);
+            layer.postUpdate();
+
+            assert.strictEqual(newMaterial.onBeforeRender, callback);
+            assert.strictEqual(oldMaterial.onBeforeRender, THREE.Material.prototype.onBeforeRender);
+            assert.ok(layer._visibilityTextureData.nodeToIndex.has(layer.root));
+        });
+
+        it('truncates the adaptive size visibility texture when too many nodes are visible', function () {
+            layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+            const width = layer.material.visibleNodes.image.width;
+            const children = Array.from({ length: width + 10 }, () => createNode({ numPoints: 1 }));
+            layer.root = createNode({ numPoints: 1, sse: 1, children });
+            const warn = sinon.stub(console, 'warn');
+
+            try {
+                for (const node of [layer.root, ...children]) {
+                    layer._candidateNodes.push(node);
+                }
+                layer.postUpdate();
+                assert.ok(warn.calledOnce, 'Expected a warning about the overflow');
+            } finally {
+                warn.restore();
+            }
+            assert.strictEqual(layer._visibilityTextureData.nodeToIndex.size, width - 1);
+
+            // A node missing from the texture points to its last, empty, texel
+            const lastChild = children[children.length - 1];
+            lastChild.voxelOBB = lastChild.clampOBB;
+            const pts = new THREE.Points();
+            pts.userData.node = lastChild;
+            layer.material.onBeforeRender(null, null, null, null, pts);
+            assert.strictEqual(layer.material.uniforms.nodeStartOffset.value, width - 1);
+            assert.strictEqual(layer.material.visibleNodes.image.data[(width - 1) * 4], 0);
+        });
     });
 
     describe('Unexpected behavior', function () {
@@ -528,7 +572,7 @@ describe('PointCloudLayer', function () {
         // disposal.
         it('disposes points loaded for node never visible', async function () {
             const node = createNode({ numPoints: 100 }); // visible: false by default
-            node.voxelOBB = node.clampOBB;// to be modified when we move adaptative size from PointCloudLayer
+            node.voxelOBB = node.clampOBB; // reprojected by loadData
             const pts = new THREE.Points();
             pts.userData.node = node;
 
@@ -555,7 +599,7 @@ describe('PointCloudLayer', function () {
         // the points were loaded. The points are never collected.
         it('disposes points loaded after nodes become not visible', async function () {
             const node = createNode({ numPoints: 100, visible: true });
-            node.voxelOBB = node.clampOBB;// to be modified when we move adaptative size from PointCloudLayer
+            node.voxelOBB = node.clampOBB; // reprojected by loadData
             const pts = new THREE.Points();
             pts.userData.node = node;
 

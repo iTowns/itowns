@@ -53,6 +53,11 @@ export interface PointCloudLayerParameters {
     maxElevationRange?: number;
     minAngleRange?: number;
     maxAngleRange?: number;
+    /**
+     * The material used to display the points. In the adaptive size mode, the
+     * layer sets its `onBeforeRender` callback, so it must not be shared
+     * between layers.
+     */
     material?: THREE.Material;
     /**
      * The displaying mode of the points. Values are specified in
@@ -228,6 +233,8 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     /**
      * The material to use to display the points of the cloud.
      * Be default it is a new `PointsMaterial`.
+     * In the adaptive size mode, the layer sets the `onBeforeRender` callback
+     * of this material, so it must not be shared with another layer.
      */
     material: THREE.PointsMaterial;
 
@@ -235,7 +242,9 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     private _visibleNodes = new Set<PointCloudNode>();
     private _visibilityTextureNeedsUpdate = true;
     private _visibilityTextureData: { data: Uint8Array; nodeToIndex: Map<PointCloudNode, number> } | undefined;
-    private _adaptiveSizeEnabled = false;
+    // Material on which the adaptive size hook is currently set, if any
+    private _adaptiveSizeMaterial: THREE.ShaderMaterial | undefined;
+    private _visibleNodesOverflowWarned = false;
 
     /**
      * Constructs a new instance of point cloud layer.
@@ -541,18 +550,26 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
         // @ts-expect-error PointsMaterial is not typed yet
         const adaptiveSize = this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE;
-        if (adaptiveSize !== this._adaptiveSizeEnabled) {
-            this.toggleAdaptiveSize(adaptiveSize);
+        const adaptiveSizeMaterial = adaptiveSize ? this.material as unknown as THREE.ShaderMaterial : undefined;
+        if (adaptiveSizeMaterial !== this._adaptiveSizeMaterial) {
+            this.setAdaptiveSizeMaterial(adaptiveSizeMaterial);
         }
 
-        if (this.root && this._adaptiveSizeEnabled && this._visibilityTextureNeedsUpdate) {
+        if (this.root && this._adaptiveSizeMaterial && this._visibilityTextureNeedsUpdate) {
+            const vnt = this._adaptiveSizeMaterial.uniforms.visibleNodes.value as THREE.DataTexture;
+            const data = vnt.image.data as Uint8Array;
+            // The last texel is kept empty: nodes missing from the texture
+            // point to it, which yields the lowest level of detail.
+            const maxNodes = vnt.image.width - 1;
+            if (this._visibleNodes.size > maxNodes && !this._visibleNodesOverflowWarned) {
+                console.warn(`PointCloudLayer ${this.id}: more than ${maxNodes} visible nodes, `
+                    + 'the adaptive point size of the deepest ones will not be accurate.');
+                this._visibleNodesOverflowWarned = true;
+            }
             this._visibilityTextureData =
-                computeVisibilityTextureData(this.root, Array.from(this._visibleNodes));
+                computeVisibilityTextureData(this.root, this._visibleNodes, maxNodes);
             this._visibilityTextureNeedsUpdate = false;
 
-            // @ts-expect-error PointsMaterial is not typed yet
-            const vnt = this.material.visibleNodes;
-            const data = vnt.image.data;
             data.fill(0);
             data.set(this._visibilityTextureData.data);
             vnt.needsUpdate = true;
@@ -562,17 +579,17 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
     // The adaptive size mode needs per-node uniforms and a visibility texture.
     // The material hook that feeds them is only set while this mode is active,
-    // and removed when switching to another mode.
-    private toggleAdaptiveSize(enabled: boolean) {
-        this._adaptiveSizeEnabled = enabled;
-        this._visibilityTextureNeedsUpdate = true;
-        if (!enabled) {
-            this._visibilityTextureData = undefined;
+    // and removed when switching to another mode or replacing the material.
+    private setAdaptiveSizeMaterial(material: THREE.ShaderMaterial | undefined) {
+        if (this._adaptiveSizeMaterial) {
+            this._adaptiveSizeMaterial.onBeforeRender = THREE.Material.prototype.onBeforeRender;
         }
-
-        this.material.onBeforeRender = enabled
-            ? this.adaptiveSizeBeforeRender
-            : THREE.Material.prototype.onBeforeRender;
+        if (material) {
+            material.onBeforeRender = this.adaptiveSizeBeforeRender;
+        }
+        this._adaptiveSizeMaterial = material;
+        this._visibilityTextureNeedsUpdate = true;
+        this._visibilityTextureData = undefined;
     }
 
     // Per-node uniforms of the adaptive size mode are set right before each
@@ -586,24 +603,23 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
         object: THREE.Object3D,
     ) => {
         const node = object.userData.node as PointCloudNode | undefined;
-        if (!node) { return; }
+        const material = this._adaptiveSizeMaterial;
+        if (!node || !material) { return; }
 
-        const nodeStartOffset = this._visibilityTextureData?.nodeToIndex.get(node);
-        if (nodeStartOffset === undefined) { return; }
-
+        const uniforms = material.uniforms;
+        // Nodes missing from the visibility texture (e.g. when it overflows)
+        // point to its last texel, which is always empty.
+        uniforms.nodeStartOffset.value = this._visibilityTextureData?.nodeToIndex.get(node)
+            ?? uniforms.visibleNodes.value.image.width - 1;
         // Use box3D (projected in the local geometry coordinate frame) for
         // nodeSize and bboxMin, because the vertex shader positions are
         // expressed in that same local frame after CRS reprojection and
         // quaternion rotation applied by the parsers.
         const box = node.voxelOBB.box3D;
-        // @ts-expect-error PointsMaterial is not typed yet
-        const uniforms = this.material.uniforms;
-        uniforms.nodeStartOffset.value = nodeStartOffset;
         box.getSize(uniforms.nodeSize.value);
         uniforms.nodeSpacing.value = node.pointSpacing;
         uniforms.nodeBBoxMin.value.copy(box.min);
-        // @ts-expect-error PointsMaterial is not typed yet
-        this.material.uniformsNeedUpdate = true;
+        material.uniformsNeedUpdate = true;
     };
 
     // @ts-expect-error Layer and Picking are not typed yet
