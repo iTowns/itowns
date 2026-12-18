@@ -418,6 +418,7 @@ class Renderer {
     getSize() { return new THREE.Vector2(4, 4); } // arbitrary size
     setSize() {}
     setClearColor() {}
+    getClearColor(target) { return target; }
     getRenderTarget() {}
     setRenderTarget() {}
     clear() {}

@@ -62,6 +62,19 @@ export default {
             // place relative to his parent
             position.sub(pTrans.position).applyQuaternion(pTrans.quaternion.invert());
             quaternion.premultiply(pTrans.quaternion);
+
+            tile.geoidHeight = parent.geoidHeight;
+            const geoidHeight = geoidLayerIsVisible(layer) ? tile.geoidHeight : 0;
+            tile.material.setUniform('geoidHeight', geoidHeight);
+
+            const bboxZ = {
+                min: parent.obb.z.min,
+                max: parent.obb.z.max,
+                scale: parent.obb.z.scale,
+                geoidHeight,
+            };
+
+            tile.setBBoxZ(bboxZ);
         }
 
         tile.position.copy(position);
@@ -71,12 +84,6 @@ export default {
 
         setTileFromTiledLayer(tile, layer);
 
-        if (parent) {
-            tile.geoidHeight = parent.geoidHeight;
-            const geoidHeight = geoidLayerIsVisible(layer) ? tile.geoidHeight : 0;
-            tile.setBBoxZ({ min: parent.obb.z.min, max: parent.obb.z.max, geoidHeight });
-            tile.material.setUniform('geoidHeight', geoidHeight);
-        }
 
         return tile;
     },

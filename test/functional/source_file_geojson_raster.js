@@ -23,6 +23,30 @@ describe('source_file_geojson_raster', function _() {
         assert.equal(2, features.length);
     });
 
+    it('should compose color layers on tiles outside vector data', async () => {
+        const tiles = await page.evaluate(() => {
+            const sourceExtents = view.getLayers(l => l.source && l.source.isFileSource)
+                .map(l => l.source.extent);
+            const result = [];
+            view.tileLayer.object3d.traverseVisible((node) => {
+                if (!node.isTileMesh || !node.material.visible
+                    || sourceExtents.some(e => e.intersectsExtent(node.extent))) {
+                    return;
+                }
+                const ortho = node.material.getTile('Ortho');
+                result.push({
+                    hasMap: !!node.material.uniforms.map.value,
+                    hasOrthoTexture: !!ortho && ortho.textures.some(Boolean),
+                });
+            });
+            return result;
+        });
+
+        assert.ok(tiles.length > 0, 'no displayed tile outside vector data');
+        assert.ok(tiles.every(t => t.hasMap), 'tile without composed map');
+        assert.ok(tiles.every(t => t.hasOrthoTexture), 'tile without Ortho texture');
+    });
+
     it('should pick feature from Layer with SourceFile', async () => {
         const pickedFeatures = await page.evaluate(() => {
             /* global itowns */
