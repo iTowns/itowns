@@ -1,3 +1,4 @@
+import type { ShaderMaterial, DataTexture } from 'three';
 import type PointCloudNode from '../Core/PointCloudNode';
 
 // Returns the Potree child index (0-7) of a node relative to its parent
@@ -37,13 +38,19 @@ function encodeChildrenVisibility(node: PointCloudNode, nodeIndex: number,
 // Encoding the octree hierarchy in breadth-first order
 // into a texture for adaptive point size rendering
 // Explanation p36: https://www.cg.tuwien.ac.at/research/publications/2016/SCHUETZ-2016-POT/SCHUETZ-2016-POT-thesis.pdf
-export function computeVisibilityTextureData(root: PointCloudNode, visibleNodes: PointCloudNode[]) {
-    const visibleSet = new Set(visibleNodes);
+// At most `maxNodes` nodes are encoded: since the traversal is breadth-first,
+// the deepest visible nodes are the ones left out.
+export function computeVisibilityTextureData(
+    root: PointCloudNode,
+    visibleNodes: ReadonlySet<PointCloudNode> | readonly PointCloudNode[],
+    maxNodes = Infinity,
+) {
+    const visibleSet = visibleNodes instanceof Set ? visibleNodes : new Set(visibleNodes);
 
     const nodeToIndex = new Map<PointCloudNode, number>();
     const queue: PointCloudNode[] = [root];
     let index = 0;
-    while (queue.length > 0) {
+    while (queue.length > 0 && index < maxNodes) {
         const node = queue.shift() as PointCloudNode;
         if (!visibleSet.has(node)) {
             continue;
@@ -54,7 +61,7 @@ export function computeVisibilityTextureData(root: PointCloudNode, visibleNodes:
         }
     }
 
-    const data = new Uint8Array(visibleNodes.length * 4);
+    const data = new Uint8Array(nodeToIndex.size * 4);
 
     for (const [node, nodeIndex] of nodeToIndex) {
         const { minOffset, childVisibilityMask } =
@@ -80,4 +87,44 @@ export function computeVisibilityTextureData(root: PointCloudNode, visibleNodes:
         data,
         nodeToIndex,
     };
+}
+
+// Uploads the visible part of the octree into the `visibleNodes` texture of
+// an adaptive size material, and returns the texel index of each node.
+// The last texel is kept empty: nodes missing from the texture (when there are
+// too many visible nodes) point to it, which yields the lowest level of detail.
+export function updateVisibilityTexture(
+    material: ShaderMaterial,
+    root: PointCloudNode,
+    visibleNodes: ReadonlySet<PointCloudNode>,
+) {
+    const texture = material.uniforms.visibleNodes.value as DataTexture;
+    const { data, nodeToIndex } =
+        computeVisibilityTextureData(root, visibleNodes, texture.image.width - 1);
+    const textureData = texture.image.data as Uint8Array;
+    textureData.fill(0);
+    textureData.set(data);
+    texture.needsUpdate = true;
+    return nodeToIndex;
+}
+
+// Sets the per-node uniforms of an adaptive size material, right before the
+// node is drawn since all nodes share the same material.
+export function setAdaptiveSizeUniforms(
+    material: ShaderMaterial,
+    node: PointCloudNode,
+    nodeToIndex: Map<PointCloudNode, number> | undefined,
+) {
+    const uniforms = material.uniforms;
+    uniforms.nodeStartOffset.value = nodeToIndex?.get(node)
+        ?? uniforms.visibleNodes.value.image.width - 1;
+    // Use box3D (projected in the local geometry coordinate frame) for
+    // nodeSize and bboxMin, because the vertex shader positions are
+    // expressed in that same local frame after CRS reprojection and
+    // quaternion rotation applied by the parsers.
+    const box = node.voxelOBB.box3D;
+    box.getSize(uniforms.nodeSize.value);
+    uniforms.nodeSpacing.value = node.pointSpacing;
+    uniforms.nodeBBoxMin.value.copy(box.min);
+    material.uniformsNeedUpdate = true;
 }

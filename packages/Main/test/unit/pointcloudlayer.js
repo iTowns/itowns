@@ -480,44 +480,71 @@ describe('PointCloudLayer', function () {
             assert.ok(texture.version > version, 'Expected texture to be uploaded');
         });
 
-        it('sets up the adaptive size callback on the material only while the adaptive size mode is active', function () {
-            layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.VALUE });
-            layer.root = createNode({ numPoints: 100, sse: 1 });
-            layer.root.voxelOBB = layer.root.clampOBB;
-            const defaultCallback = THREE.Material.prototype.onBeforeRender;
+        describe('with an adaptive size material', function () {
+            beforeEach(function () {
+                const material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+                layer = new PointCloudLayer('test', { source, material });
+                layer.crs = crs;
+            });
 
-            layer.postUpdate();
-            assert.strictEqual(layer.material.onBeforeRender, defaultCallback);
+            function render(node) {
+                const pts = new THREE.Points();
+                pts.userData.node = node;
+                layer.material.onBeforeRender(null, null, null, null, pts);
+            }
 
-            layer.material.sizeMode = PNTS_SIZE_MODE.ADAPTIVE;
-            layer.postUpdate();
-            assert.notStrictEqual(layer.material.onBeforeRender, defaultCallback);
+            it('feeds the per-node adaptive size uniforms from the drawn object', function () {
+                layer.root = createNode({ numPoints: 100, sse: 1 });
+                layer.root.voxelOBB = layer.root.clampOBB;
 
-            layer.material.sizeMode = PNTS_SIZE_MODE.ATTENUATED;
-            layer.postUpdate();
-            assert.strictEqual(layer.material.onBeforeRender, defaultCallback);
-            assert.strictEqual(layer._visibilityTextureData, undefined);
-        });
+                layer._candidateNodes.push(layer.root);
+                layer.postUpdate();
+                render(layer.root);
 
-        it('feeds the per-node adaptive size uniforms from the drawn object', function () {
-            layer.material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
-            layer.root = createNode({ numPoints: 100, sse: 1 });
-            layer.root.voxelOBB = layer.root.clampOBB;
-            const pts = new THREE.Points();
-            pts.userData.node = layer.root;
+                const uniforms = layer.material.uniforms;
+                assert.strictEqual(
+                    uniforms.nodeStartOffset.value,
+                    layer._nodeToTextureIndex.get(layer.root),
+                );
+                assert.strictEqual(uniforms.nodeSpacing.value, layer.root.pointSpacing);
+                assert.ok(uniforms.nodeSize.value.equals(layer.root.voxelOBB.box3D.getSize(new THREE.Vector3())));
+                assert.ok(uniforms.nodeBBoxMin.value.equals(layer.root.voxelOBB.box3D.min));
+            });
 
-            layer._candidateNodes.push(layer.root);
-            layer.postUpdate();
-            layer.material.onBeforeRender(null, null, null, null, pts);
+            it('does not touch the adaptive size uniforms in another size mode', function () {
+                layer.material.sizeMode = PNTS_SIZE_MODE.ATTENUATED;
+                layer.root = createNode({ numPoints: 100, sse: 1 });
+                layer.root.voxelOBB = layer.root.clampOBB;
+                const texture = layer.material.visibleNodes;
+                const version = texture.version;
 
-            const uniforms = layer.material.uniforms;
-            assert.strictEqual(
-                uniforms.nodeStartOffset.value,
-                layer._visibilityTextureData.nodeToIndex.get(layer.root),
-            );
-            assert.strictEqual(uniforms.nodeSpacing.value, layer.root.pointSpacing);
-            assert.ok(uniforms.nodeSize.value.equals(layer.root.voxelOBB.box3D.getSize(new THREE.Vector3())));
-            assert.ok(uniforms.nodeBBoxMin.value.equals(layer.root.voxelOBB.box3D.min));
+                layer._candidateNodes.push(layer.root);
+                layer.postUpdate();
+                layer.material.uniformsNeedUpdate = false;
+                render(layer.root);
+
+                assert.strictEqual(texture.version, version, 'Expected texture to not be uploaded');
+                assert.strictEqual(layer.material.uniformsNeedUpdate, false);
+            });
+
+            it('truncates the visibility texture when too many nodes are visible', function () {
+                const width = layer.material.visibleNodes.image.width;
+                const children = Array.from({ length: width + 10 }, () => createNode({ numPoints: 1 }));
+                layer.root = createNode({ numPoints: 1, sse: 1, children });
+
+                for (const node of [layer.root, ...children]) {
+                    layer._candidateNodes.push(node);
+                }
+                layer.postUpdate();
+                assert.strictEqual(layer._nodeToTextureIndex.size, width - 1);
+
+                // A node missing from the texture points to its last, empty, texel
+                const lastChild = children[children.length - 1];
+                lastChild.voxelOBB = lastChild.clampOBB;
+                render(lastChild);
+                assert.strictEqual(layer.material.uniforms.nodeStartOffset.value, width - 1);
+                assert.strictEqual(layer.material.visibleNodes.image.data[(width - 1) * 4], 0);
+            });
         });
     });
 
@@ -528,7 +555,7 @@ describe('PointCloudLayer', function () {
         // disposal.
         it('disposes points loaded for node never visible', async function () {
             const node = createNode({ numPoints: 100 }); // visible: false by default
-            node.voxelOBB = node.clampOBB;// to be modified when we move adaptative size from PointCloudLayer
+            node.voxelOBB = node.clampOBB; // reprojected by loadData
             const pts = new THREE.Points();
             pts.userData.node = node;
 
@@ -555,7 +582,7 @@ describe('PointCloudLayer', function () {
         // the points were loaded. The points are never collected.
         it('disposes points loaded after nodes become not visible', async function () {
             const node = createNode({ numPoints: 100, visible: true });
-            node.voxelOBB = node.clampOBB;// to be modified when we move adaptative size from PointCloudLayer
+            node.voxelOBB = node.clampOBB; // reprojected by loadData
             const pts = new THREE.Points();
             pts.userData.node = node;
 

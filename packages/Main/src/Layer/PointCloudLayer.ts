@@ -3,7 +3,7 @@ import TinyQueue from 'tinyqueue';
 import GeometryLayer from 'Layer/GeometryLayer';
 import PointsMaterial, { PNTS_MODE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 import Picking from 'Core/Picking';
-import { computeVisibilityTextureData } from 'Utils/PointCloudUtils';
+import { setAdaptiveSizeUniforms, updateVisibilityTexture } from 'Utils/PointCloudUtils';
 
 import type PointCloudNode from 'Core/PointCloudNode';
 import type Source from 'Source/Source';
@@ -53,6 +53,11 @@ export interface PointCloudLayerParameters {
     maxElevationRange?: number;
     minAngleRange?: number;
     maxAngleRange?: number;
+    /**
+     * The material used to display the points. If it is a `PointsMaterial`,
+     * the layer sets its `onBeforeRender` callback (used by the adaptive size
+     * mode), so it must not be shared between layers.
+     */
     material?: THREE.Material;
     /**
      * The displaying mode of the points. Values are specified in
@@ -228,14 +233,16 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     /**
      * The material to use to display the points of the cloud.
      * Be default it is a new `PointsMaterial`.
+     * If it is a `PointsMaterial`, the layer sets its `onBeforeRender` callback
+     * (used by the adaptive size mode), so it must not be shared with another
+     * layer.
      */
     material: THREE.PointsMaterial;
 
     private _candidateNodes: TinyQueue<PointCloudNode>;
     private _visibleNodes = new Set<PointCloudNode>();
     private _visibilityTextureNeedsUpdate = true;
-    private _visibilityTextureData: { data: Uint8Array; nodeToIndex: Map<PointCloudNode, number> } | undefined;
-    private _adaptiveSizeEnabled = false;
+    private _nodeToTextureIndex: Map<PointCloudNode, number> | undefined;
 
     /**
      * Constructs a new instance of point cloud layer.
@@ -315,6 +322,9 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
         // @ts-expect-error PointsMaterial is not typed yet
         this.material.mode = mode || PNTS_MODE.COLOR;
+        if (this.material instanceof PointsMaterial) {
+            this.material.onBeforeRender = this.materialBeforeRender;
+        }
 
         this.root = undefined;
 
@@ -539,46 +549,20 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             }
         }
 
-        // @ts-expect-error PointsMaterial is not typed yet
-        const adaptiveSize = this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE;
-        if (adaptiveSize !== this._adaptiveSizeEnabled) {
-            this.toggleAdaptiveSize(adaptiveSize);
-        }
-
-        if (this.root && this._adaptiveSizeEnabled && this._visibilityTextureNeedsUpdate) {
-            this._visibilityTextureData =
-                computeVisibilityTextureData(this.root, Array.from(this._visibleNodes));
+        if (this.root && this.isAdaptiveSize() && this._visibilityTextureNeedsUpdate) {
+            this._nodeToTextureIndex = updateVisibilityTexture(
+                this.material as unknown as THREE.ShaderMaterial, this.root, this._visibleNodes);
             this._visibilityTextureNeedsUpdate = false;
-
-            // @ts-expect-error PointsMaterial is not typed yet
-            const vnt = this.material.visibleNodes;
-            const data = vnt.image.data;
-            data.fill(0);
-            data.set(this._visibilityTextureData.data);
-            vnt.needsUpdate = true;
         }
         this.dispatchEvent({ type: 'post-update' });
     }
 
-    // The adaptive size mode needs per-node uniforms and a visibility texture.
-    // The material hook that feeds them is only set while this mode is active,
-    // and removed when switching to another mode.
-    private toggleAdaptiveSize(enabled: boolean) {
-        this._adaptiveSizeEnabled = enabled;
-        this._visibilityTextureNeedsUpdate = true;
-        if (!enabled) {
-            this._visibilityTextureData = undefined;
-        }
-
-        this.material.onBeforeRender = enabled
-            ? this.adaptiveSizeBeforeRender
-            : THREE.Material.prototype.onBeforeRender;
+    private isAdaptiveSize() {
+        // @ts-expect-error PointsMaterial is not typed yet
+        return this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE;
     }
 
-    // Per-node uniforms of the adaptive size mode are set right before each
-    // draw call since all nodes share the same material. Only the offset of
-    // the node in the visibility texture changes between frames.
-    private adaptiveSizeBeforeRender = (
+    private materialBeforeRender = (
         _renderer: THREE.WebGLRenderer,
         _scene: THREE.Scene,
         _camera: THREE.Camera,
@@ -586,24 +570,10 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
         object: THREE.Object3D,
     ) => {
         const node = object.userData.node as PointCloudNode | undefined;
-        if (!node) { return; }
-
-        const nodeStartOffset = this._visibilityTextureData?.nodeToIndex.get(node);
-        if (nodeStartOffset === undefined) { return; }
-
-        // Use box3D (projected in the local geometry coordinate frame) for
-        // nodeSize and bboxMin, because the vertex shader positions are
-        // expressed in that same local frame after CRS reprojection and
-        // quaternion rotation applied by the parsers.
-        const box = node.voxelOBB.box3D;
-        // @ts-expect-error PointsMaterial is not typed yet
-        const uniforms = this.material.uniforms;
-        uniforms.nodeStartOffset.value = nodeStartOffset;
-        box.getSize(uniforms.nodeSize.value);
-        uniforms.nodeSpacing.value = node.pointSpacing;
-        uniforms.nodeBBoxMin.value.copy(box.min);
-        // @ts-expect-error PointsMaterial is not typed yet
-        this.material.uniformsNeedUpdate = true;
+        if (node && this.isAdaptiveSize()) {
+            setAdaptiveSizeUniforms(
+                this.material as unknown as THREE.ShaderMaterial, node, this._nodeToTextureIndex);
+        }
     };
 
     // @ts-expect-error Layer and Picking are not typed yet
