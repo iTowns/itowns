@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import TinyQueue from 'tinyqueue';
 import GeometryLayer from 'Layer/GeometryLayer';
 import PointsMaterial, { PNTS_MODE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
+import type { PntsMode, PointsMaterialOptions } from 'Renderer/PointsMaterial';
 import Picking from 'Core/Picking';
 import { computeVisibilityTextureData } from 'Utils/PointCloudUtils';
 
@@ -53,12 +54,16 @@ export interface PointCloudLayerParameters {
     maxElevationRange?: number;
     minAngleRange?: number;
     maxAngleRange?: number;
-    material?: THREE.Material;
+    /**
+     * The material to use to display the points, or the options of the
+     * `PointsMaterial` to create.
+     */
+    material?: PointsMaterial | PointsMaterialOptions;
     /**
      * The displaying mode of the points. Values are specified in
      * `PointsMaterial`.
      */
-    mode?: number;
+    mode?: PntsMode;
 }
 
 interface Context {
@@ -135,17 +140,14 @@ function computeScreenSpaceError(
 
 
 function changeIntensityRange(layer: PointCloudLayer) {
-    // @ts-expect-error PointsMaterial is not typed yet
     layer.material.intensityRange?.set(layer.minIntensityRange, layer.maxIntensityRange);
 }
 
 function changeElevationRange(layer: PointCloudLayer) {
-    // @ts-expect-error PointsMaterial is not typed yet
     layer.material.elevationRange?.set(layer.minElevationRange, layer.maxElevationRange);
 }
 
 function changeAngleRange(layer: PointCloudLayer) {
-    // @ts-expect-error PointsMaterial is not typed yet
     layer.material.angleRange?.set(layer.minAngleRange, layer.maxAngleRange);
 }
 /**
@@ -229,7 +231,7 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
      * The material to use to display the points of the cloud.
      * Be default it is a new `PointsMaterial`.
      */
-    material: THREE.PointsMaterial;
+    material: PointsMaterial;
 
     private _candidateNodes: TinyQueue<PointCloudNode>;
     private _visibleNodes = new Set<PointCloudNode>();
@@ -297,22 +299,18 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
         this.defineLayerProperty('minAngleRange', minAngleRange, changeAngleRange);
         this.defineLayerProperty('maxAngleRange', maxAngleRange, changeAngleRange);
 
-        // @ts-expect-error PointsMaterial is not typed yet
-        this.material = material;
-        if (!this.material.isMaterial) {
-            // @ts-expect-error PointsMaterial is not typed yet
-            this.material.intensityRange =
+        if ((material as PointsMaterial).isMaterial) {
+            this.material = material as PointsMaterial;
+        } else {
+            const options = material as PointsMaterialOptions;
+            options.intensityRange =
                 new THREE.Vector2(this.minIntensityRange, this.maxIntensityRange);
-            // @ts-expect-error PointsMaterial is not typed yet
-            this.material.elevationRange =
+            options.elevationRange =
                 new THREE.Vector2(this.minElevationRange, this.maxElevationRange);
-            // @ts-expect-error PointsMaterial is not typed yet
-            this.material.angleRange = new THREE.Vector2(this.minAngleRange, this.maxAngleRange);
-            // @ts-expect-error PointsMaterial is not typed yet
-            this.material = new PointsMaterial(this.material);
+            options.angleRange = new THREE.Vector2(this.minAngleRange, this.maxAngleRange);
+            this.material = new PointsMaterial(options);
         }
 
-        // @ts-expect-error PointsMaterial is not typed yet
         this.material.mode = mode || PNTS_MODE.COLOR;
 
         this.root = undefined;
@@ -357,12 +355,11 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             this.material.visible = this.visible;
             this.material.opacity = this.opacity;
             this.material.size = this.pointSize;
-            // @ts-expect-error PointsMaterial is not typed yet
             this.material.scale = context.camera.preSSE;
-            // @ts-expect-error PointsMaterial is not typed yet
-            if (this.material.updateUniforms) {
-                // @ts-expect-error PointsMaterial is not typed yet
-                this.material.updateUniforms();
+            // Custom materials may need to update their uniforms
+            const material = this.material as PointsMaterial & { updateUniforms?: () => void };
+            if (material.updateUniforms) {
+                material.updateUniforms();
             }
         }
 
@@ -538,7 +535,6 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             }
         }
 
-        // @ts-expect-error PointsMaterial is not typed yet
         if (this.root && (this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE)) {
             if (this._visibilityTextureNeedsUpdate || this._visibilityTextureData === undefined) {
                 this._visibilityTextureData =
@@ -548,9 +544,8 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
             const { data: textureData, nodeToIndex } = this._visibilityTextureData;
 
-            // @ts-expect-error PointsMaterial is not typed yet
             const vnt = this.material.visibleNodes;
-            const data = vnt.image.data;
+            const data = vnt.image.data as Uint8Array;
             data.fill(0);
             data.set(textureData);
             vnt.needsUpdate = true;
@@ -572,16 +567,12 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
                 const nodeSpacing = node.pointSpacing;
                 const bboxMin = node.voxelOBB.box3D.min.clone();
 
-                pts.onBeforeRender = (_renderer, _scene, _camera, _geometry, material) => {
-                    // @ts-expect-error Material is not typed yet
+                pts.onBeforeRender = (_renderer, _scene, _camera, _geometry, mat) => {
+                    const material = mat as PointsMaterial;
                     material.uniforms.nodeStartOffset.value = nodeStartOffset;
-                    // @ts-expect-error Material is not typed yet
                     material.uniforms.nodeSize.value.copy(nodeSize);
-                    // @ts-expect-error Material is not typed yet
                     material.uniforms.nodeSpacing.value = nodeSpacing;
-                    // @ts-expect-error Material is not typed yet
                     material.uniforms.nodeBBoxMin.value.copy(bboxMin);
-                    // @ts-expect-error Material is not typed yet
                     material.uniformsNeedUpdate = true;
                 };
             }

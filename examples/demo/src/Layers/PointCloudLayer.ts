@@ -13,7 +13,7 @@ export const PointCloudLayer: LayerPromiseTypeCRS = {
         if (!PointCloudLayer.layerPromise) {
             PointCloudLayer.layerPromise = (async () => {
                 const options = {
-                    mode: 2,
+                    mode: itowns.PNTS_MODE.CLASSIFICATION,
                     opacity: 0.5,
                 };
                 const config = {
