@@ -49,23 +49,14 @@ attribute float scanAngle;
 
 // Adaptive point size calculation functions (from Potree)
 /**
- * number of 1-bits up to inclusive index position
- * number is treated as if it were an integer in the range 0-255
- *
+ * number of 1-bits of an 8-bit mask strictly below index position
+ * (arithmetic popcount, since bitCount is not available in GLSL ES 3.00)
  */
-int numberOfOnes(int number, int index) {
-    int numOnes = 0;
-    int tmp = 128;
-    for (int i = 7; i >= 0; i--) {
-        if (number >= tmp) {
-            number = number - tmp;
-            if (i <= index) {
-                numOnes++;
-            }
-        }
-        tmp = tmp / 2;
-    }
-    return numOnes;
+int countOnesBelow(int mask, int index) {
+    int x = mask & ((1 << index) - 1);
+    x = x - ((x >> 1) & 0x55);
+    x = (x & 0x33) + ((x >> 2) & 0x33);
+    return (x + (x >> 4)) & 0x0F;
 }
 
 float getLOD() {
@@ -86,7 +77,7 @@ float getLOD() {
         if (childNodeExist) {
             int greenChannelOffset = int(round(value.g * 255.0)) * 256;
             int blueChannelOffset = int(round(value.b * 255.0));
-            int childIndexOffset = numberOfOnes(mask, index - 1);
+            int childIndexOffset = countOnesBelow(mask, index);
             int totalOffset = greenChannelOffset + blueChannelOffset + childIndexOffset;
             iOffset = iOffset + totalOffset;
             depth++;

@@ -13,14 +13,13 @@ function createNode(depth, x, y, z) {
     return node;
 }
 
-// Counts the number of set bits in `mask` at positions 0..maxIndex (inclusive).
-// Mirrors the GLSL helper numberOfOnes() used in PointsVS.glsl.
-function numberOfOnes(mask, maxIndex) {
-    let count = 0;
-    for (let i = 0; i <= maxIndex; i++) {
-        if ((mask >> i) & 1) { count++; }
-    }
-    return count;
+// Counts the number of set bits in the 8-bit `mask` strictly below `index`.
+// Mirrors the GLSL helper countOnesBelow() used in PointsVS.glsl.
+function countOnesBelow(mask, index) {
+    let x = mask & ((1 << index) - 1);
+    x -= (x >> 1) & 0x55;
+    x = (x & 0x33) + ((x >> 2) & 0x33);
+    return (x + (x >> 4)) & 0x0F;
 }
 
 describe('Adaptive point size', function () {
@@ -104,7 +103,7 @@ describe('Adaptive point size', function () {
                 const children  = [];
                 for (let bit = 0; bit < 8; bit++) {
                     if ((mask >> bit) & 1) {
-                        const childOffset = numberOfOnes(mask, bit - 1);
+                        const childOffset = countOnesBelow(mask, bit);
                         const childIdx    = nodeIdx + minOffset + childOffset;
                         children.push(indexToNode.get(childIdx));
                     }
