@@ -4,7 +4,7 @@ import Label from 'Core/Label';
 import Style from 'Core/Style';
 import { FeatureCollection, FEATURE_TYPES } from 'Core/Feature';
 import { Coordinates, Extent } from '@itowns/geographic';
-import LabelLayer from 'Layer/LabelLayer';
+import DomLabelLayer from 'Layer/DomLabelLayer';
 import GlobeView from 'Core/Prefab/GlobeView';
 import ColorLayer from 'Layer/ColorLayer';
 import FileSource from 'Source/FileSource';
@@ -18,7 +18,7 @@ describe('LabelLayer', function () {
     let extent;
 
     before('init LabelLayer and a FeatureCollection like', function () {
-        layer = new LabelLayer('labels', { source: false });
+        layer = new DomLabelLayer('labels', { source: false });
         layer.source = {};
         layer.style = new Style();
         layer.style.zoom = {

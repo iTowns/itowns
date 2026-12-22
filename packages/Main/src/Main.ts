@@ -93,7 +93,10 @@ export { STRATEGY_MIN_NETWORK_TRAFFIC, STRATEGY_GROUP, STRATEGY_PROGRESSIVE, STR
 export { default as ColorLayersOrdering } from 'Renderer/ColorLayersOrdering';
 export { default as GlobeLayer } from 'Core/Prefab/Globe/GlobeLayer';
 export { default as PlanarLayer } from 'Core/Prefab/Planar/PlanarLayer';
-export { default as LabelLayer } from 'Layer/LabelLayer';
+// `LabelLayer` is `DomLabelLayer`, kept for compatibility.
+export { default as LabelLayer } from 'Layer/DomLabelLayer';
+export { default as DomLabelLayer } from 'Layer/DomLabelLayer';
+export { default as GpuLabelLayer } from 'Layer/GpuLabelLayer';
 export { default as EntwinePointTileLayer } from 'Layer/EntwinePointTileLayer';
 export { default as CopcLayer } from 'Layer/CopcLayer';
 export { default as VpcLayer } from 'Layer/VpcLayer';
