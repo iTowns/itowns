@@ -3,9 +3,9 @@ import LayerUpdateState from 'Layer/LayerUpdateState';
 import ObjectRemovalHelper from 'Process/ObjectRemovalHelper';
 import GeometryLayer from 'Layer/GeometryLayer';
 import { Coordinates, Extent } from '@itowns/geographic';
-import Label from 'Core/Label';
 import Style, { readExpression, StyleContext } from 'Core/Style';
 import { ScreenGrid } from 'Renderer/Label2DRenderer';
+import DEMUtils from 'Utils/DEMUtils';
 
 /**
  * @import { FeatureCollection } from 'Core/Feature'
@@ -22,78 +22,27 @@ const westNorthNode = new THREE.Vector2();
 const labelPosition = new THREE.Vector2();
 
 /**
- * DomNode is a node in the tree data structure of labels divs.
- *
- * @category Layer
- */
-class DomNode {
-    #domVisibility = false;
-
-    constructor() {
-        this.dom = document.createElement('div');
-
-        this.dom.style.display = 'none';
-
-        this.visible = true;
-    }
-
-    get visible() { return this.#domVisibility; }
-
-    set visible(v) {
-        if (v !== this.#domVisibility) {
-            this.#domVisibility = v;
-            this.dom.style.display = v ? 'block' : 'none';
-        }
-    }
-
-    hide() { this.visible = false; }
-
-    show() { this.visible = true; }
-
-    add(node) {
-        this.dom.append(node.dom);
-    }
-}
-
-/**
  * LabelsNode is node of tree data structure for LabelLayer.
- * the node is made of dom elements and 3D labels.
+ * It holds the labels of one tile. The layer decides when they are shown,
+ * hidden or released; each renderer's subclass decides how.
  *
  */
-class LabelsNode extends THREE.Group {
+export class LabelsNode extends THREE.Group {
     constructor(node) {
         super();
         // attached node parent
         this.nodeParent = node;
         // When this is set, it calculates the position in that frame and resets this property to false.
         this.needsUpdate = true;
+        // DEMUtils read method used to clamp the labels to the terrain
+        this.readZ = DEMUtils.FAST_READ_Z;
     }
 
-    // instantiate dom elements
-    initializeDom() {
-        // create root dom
-        this.domElements = new DomNode();
-        // create labels container dom
-        this.domElements.labels = new DomNode();
+    // called once the tile's labels are read, before they are added
+    initialize() {}
 
-        this.domElements.add(this.domElements.labels);
-
-        this.domElements.labels.dom.style.opacity = '0';
-    }
-
-    // add node label
-    // add label 3d and dom label
+    // add node label: the base sets what all labels need, subclasses store the label
     addLabel(label) {
-        // add 3d object
-        this.add(label);
-
-        // add dom label
-        this.domElements.labels.dom.append(label.content);
-
-        // Batch update the dimensions of labels all at once to avoid
-        // redraw for at least this tile.
-        label.initDimensions();
-
         // add horizon culling point if it's necessary
         // the horizon culling is applied to nodes that trace the horizon which
         // corresponds to the low zoom node, that's why the culling is done for a zoom lower than 4.
@@ -103,13 +52,29 @@ class LabelsNode extends THREE.Group {
     }
 
     // remove node label
-    // remove label 3d and dom label
-    removeLabel(label) {
-        // remove 3d object
-        this.remove(label);
+    removeLabel() {
+        throw new Error('In extended LabelsNode, you have to implement the method removeLabel!');
+    }
 
-        // remove dom label
-        this.domElements.labels.dom.removeChild(label.content);
+    // called once the tile's labels are added and filtered, if there is at least one
+    onLabelsLoaded() {}
+
+    // frees a label read for this tile, when the tile was removed before the label was added
+    discardLabel() {}
+
+    // shows the tile's labels: their parent tile shows none
+    show() {
+        throw new Error('In extended LabelsNode, you have to implement the method show!');
+    }
+
+    // hides the tile's labels
+    hide() {
+        throw new Error('In extended LabelsNode, you have to implement the method hide!');
+    }
+
+    // releases the tile's labels, when the tile is removed
+    dispose() {
+        throw new Error('In extended LabelsNode, you have to implement the method dispose!');
     }
 
     // update position if it's necessary
@@ -117,7 +82,7 @@ class LabelsNode extends THREE.Group {
         if (this.needsUpdate) {
             // update elevation from elevation layer.
             if (this.needsAltitude) {
-                label.updateElevationFromLayer(this.nodeParent.layer, [this.nodeParent]);
+                label.updateElevationFromLayer(this.nodeParent.layer, [this.nodeParent], this.readZ);
             }
 
             // update elevation label
@@ -130,19 +95,24 @@ class LabelsNode extends THREE.Group {
 
     // return labels count
     count() {
-        return this.children.length;
+        throw new Error('In extended LabelsNode, you have to implement the method count!');
     }
 
     get labels() {
-        return this.children;
+        throw new Error('In extended LabelsNode, you have to implement the getter labels!');
     }
 }
 
 /**
- * A layer to handle a bunch of `Label`. This layer can be created on its own,
+ * The base of the layers handling a bunch of `Label`: it reads the labels of
+ * each tile and decides when they are shown. It draws nothing:
+ * {@link DomLabelLayer} draws them as DOM elements, {@link GpuLabelLayer} as GPU
+ * instanced text. These layers can be created on their own,
  * but it is better to use the option `addLabelLayer` on another `Layer` to let
  * it work with it (see the `vector_tile_raster_2d` example). Supported for Points features, not yet
  * for Lines and Polygons features.
+ *
+ * `itowns.LabelLayer` is {@link DomLabelLayer}, kept for compatibility.
  *
  * @property {boolean} isLabelLayer - Used to checkout whether this layer is a
  * LabelLayer.  Default is true. You should not change this, as it is used
@@ -192,16 +162,11 @@ class LabelLayer extends GeometryLayer {
 
         this.style = style instanceof Style ? style : new Style(style);
 
-        this.domElement = new DomNode();
-        this.domElement.show();
-        this.domElement.dom.id = `itowns-label-${this.id}`;
         this.buildExtent = true;
         this.crs = config.source.crs;
         this.performance = performance;
         this.forceClampToTerrain = forceClampToTerrain;
         this.margin = margin;
-
-        this.toHide = new THREE.Group();
 
         this.labelDomelement = domElement;
 
@@ -212,21 +177,22 @@ class LabelLayer extends GeometryLayer {
         this.margin = config.margin;
     }
 
-    get visible() {
-        return super.visible;
+    // _setup(view): connects the layer to the view's renderer of its labels.
+    // Called by the view when the layer is added.
+    _setup() {
+        throw new Error('In extended LabelLayer, you have to implement the method _setup!');
     }
 
-    set visible(value) {
-        super.visible = value;
-        if (value) {
-            this.domElement?.show();
-        } else {
-            this.domElement?.hide();
-        }
+    // _createLabelsNode(node): makes the labels node of a tile.
+    _createLabelsNode() {
+        throw new Error('In extended LabelLayer, you have to implement the method _createLabelsNode!');
     }
 
-    get submittedLabelNodes() {
-        return this.object3d.children;
+    // _createLabel(content, coordinates): creates one label in `convert`, while
+    // the style is set to the context of the label's geometry. `content` comes
+    // from the `domElement` option, if any.
+    _createLabel() {
+        throw new Error('In extended LabelLayer, you have to implement the method _createLabel!');
     }
 
     /**
@@ -270,12 +236,8 @@ class LabelLayer extends GeometryLayer {
 
             const featureField = f.style?.text?.field;
 
-            // determine if altitude style is specified by the user
-            const altitudeStyle = f.style?.point?.base_altitude;
-            const isDefaultElevationStyle = altitudeStyle instanceof Function && altitudeStyle.name == 'baseAltitudeDefault';
-
             // determine if the altitude needs update with ElevationLayer
-            labels.needsAltitude = labels.needsAltitude || this.forceClampToTerrain === true || (isDefaultElevationStyle && !f.hasRawElevationData);
+            labels.needsAltitude = labels.needsAltitude || this._needsAltitude(f);
 
             f.geometries.forEach((g) => {
                 context.setGeometry(g);
@@ -308,7 +270,7 @@ class LabelLayer extends GeometryLayer {
 
                     if (!_extent.isPointInside(coord)) { return; }
 
-                    const label = new Label(content, coord.clone(), this.style);
+                    const label = this._createLabel(content, coord.clone());
 
                     label.layerId = this.id;
                     label.order = f.order;
@@ -322,6 +284,16 @@ class LabelLayer extends GeometryLayer {
         return labels;
     }
 
+    // whether the labels of a feature are clamped to the terrain with the
+    // elevation layer: called by `convert` while the style context is set to the feature
+    _needsAltitude(f) {
+        // determine if altitude style is specified by the user
+        const altitudeStyle = f.style?.point?.base_altitude;
+        const isDefaultElevationStyle = altitudeStyle instanceof Function && altitudeStyle.name == 'baseAltitudeDefault';
+
+        return this.forceClampToTerrain === true || (isDefaultElevationStyle && !f.hasRawElevationData);
+    }
+
     // placeholder
     preUpdate(context, sources) {
         if (sources.has(this.parent)) {
@@ -332,31 +304,21 @@ class LabelLayer extends GeometryLayer {
         }
     }
 
-    #submitToRendering(labelsNode) {
-        this.object3d.add(labelsNode);
-    }
-
-    #disallowToRendering(labelsNode) {
-        this.toHide.add(labelsNode);
-    }
-
-    #findClosestDomElement(node) {
-        if (node.parent?.isTileMesh) {
-            return node.parent.link[this.id]?.domElements || this.#findClosestDomElement(node.parent);
-        } else {
-            return this.domElement;
-        }
+    // whether a child tile has finished loading its labels: a tile shows its
+    // labels only once all its children have theirs
+    _isChildReady(c) {
+        return c.layerUpdateState && c.layerUpdateState[this.id]?.hasFinished();
     }
 
     #hasLabelChildren(object) {
-        return object.children.every(c => c.layerUpdateState && c.layerUpdateState[this.id]?.hasFinished());
+        return object.children.every(c => this._isChildReady(c));
     }
 
     // Remove all labels invisible with pre-culling with screen grid
     // We use the screen grid with maximum size of node on screen
     #removeCulledLabels(node) {
         // copy labels array
-        const labels = node.children.slice();
+        const labels = node.labels.slice();
 
         // reset filter
         this.#filterGrid.reset();
@@ -397,7 +359,7 @@ class LabelLayer extends GeometryLayer {
             return;
         }
 
-        const labelsNode = node.link[layer.id] || new LabelsNode(node);
+        const labelsNode = node.link[layer.id] || this._createLabelsNode(node);
         node.link[layer.id] = labelsNode;
 
         if (this.frozen || !node.visible || !this.visible) {
@@ -405,14 +367,14 @@ class LabelLayer extends GeometryLayer {
         }
 
         if (!node.material.visible && this.#hasLabelChildren(node)) {
-            return this.#disallowToRendering(labelsNode);
+            return labelsNode.hide();
         }
 
         const extentsDestination = node.getExtentsByProjection(this.source.crs) || [node.extent];
         const zoomDest = extentsDestination[0].zoom;
 
         if (zoomDest < layer.zoom.min || zoomDest > layer.zoom.max) {
-            return this.#disallowToRendering(labelsNode);
+            return labelsNode.hide();
         }
 
         if (node.layerUpdateState[this.id] === undefined) {
@@ -426,7 +388,7 @@ class LabelLayer extends GeometryLayer {
             if (!node.material.visible) {
                 labelsNode.needsUpdate = true;
             }
-            this.#submitToRendering(labelsNode);
+            labelsNode.show(context.camera);
             return;
         } else if (!node.layerUpdateState[this.id].canTryUpdate()) {
             return;
@@ -444,11 +406,7 @@ class LabelLayer extends GeometryLayer {
         return context.scheduler.execute(command).then((result) => {
             if (!result) { return; }
 
-            const renderer = context.view.mainLoop.gfxEngine.label2dRenderer;
-
-            labelsNode.initializeDom();
-
-            this.#findClosestDomElement(node).add(labelsNode.domElements);
+            labelsNode.initialize();
 
             result.forEach((labels) => {
                 // Clean if there isnt' parent
@@ -457,7 +415,7 @@ class LabelLayer extends GeometryLayer {
                         // Label already attached to another tile: keep it
                         if (l.parent) { return; }
                         ObjectRemovalHelper.removeChildrenAndCleanupRecursively(this, l);
-                        renderer.removeLabelDOM(l);
+                        labelsNode.discardLabel(l);
                     });
                     return;
                 }
@@ -473,15 +431,12 @@ class LabelLayer extends GeometryLayer {
             });
 
             if (labelsNode.count()) {
-                labelsNode.domElements.labels.hide();
-                labelsNode.domElements.labels.dom.style.opacity = '1.0';
+                labelsNode.onLabelsLoaded();
 
-                node.addEventListener('show', () => labelsNode.domElements.labels.show());
-
-                node.addEventListener('hidden', () => this.#disallowToRendering(labelsNode));
+                node.addEventListener('hidden', () => labelsNode.hide());
 
                 // Necessary event listener, to remove any Label attached to
-                node.addEventListener('removed', () => this.removeNodeDomElement(node));
+                node.addEventListener('removed', () => labelsNode.dispose());
 
                 if (labelsNode.needsAltitude) {
                     for (const elevationTile of node.material?.elevationTiles || []) {
@@ -500,32 +455,24 @@ class LabelLayer extends GeometryLayer {
 
     removeLabelsFromNodeRecursive(node) {
         node.children.forEach((c) => {
+            // release the labels of the child's tiles before dropping its labels node
+            this.removeLabelsFromNodeRecursive(c);
             if (c.link[this.id]) {
                 delete c.link[this.id];
             }
-            this.removeLabelsFromNodeRecursive(c);
         });
 
-        this.removeNodeDomElement(node);
-    }
-
-    removeNodeDomElement(node) {
-        if (node.link[this.id]?.domElements) {
-            const child = node.link[this.id].domElements.dom;
-            child.parentElement.removeChild(child);
-            delete node.link[this.id].domElements;
-        }
+        node.link[this.id]?.dispose();
     }
 
     /**
-     * All layer's objects and domElements are removed.
+     * All layer's objects are removed.
      * @param {boolean} [clearCache=false] Whether to clear the layer cache or not
      */
     delete(clearCache) {
         if (clearCache) {
             this.cache.clear();
         }
-        this.domElement.dom.parentElement.removeChild(this.domElement.dom);
 
         this.parent.level0Nodes.forEach(obj => this.removeLabelsFromNodeRecursive(obj));
     }

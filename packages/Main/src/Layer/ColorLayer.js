@@ -84,9 +84,10 @@ class ColorLayer extends RasterLayer {
      * below such as: `addLabelLayer: { performance: true }`. Supported
      * properties are `performance` (boolean, default `false`) to remove all
      * labels that have no chance of being visible even if there are too many
-     * labels in the same screen area, and `forceClampToTerrain` (boolean,
+     * labels in the same screen area, `forceClampToTerrain` (boolean,
      * default `false`) to use the elevation layer to clamp labels to the
-     * terrain.
+     * terrain, and `instanced` (boolean, default `false`) to draw the labels
+     * as GPU instanced text instead of DOM elements, without icons.
      *
      * @example
      * // Create a ColorLayer
