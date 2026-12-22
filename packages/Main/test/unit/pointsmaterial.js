@@ -94,6 +94,20 @@ describe('PointsMaterial', function () {
             assert.equal(copiedMaterial.transparent, material.transparent);
             assert.equal(copiedMaterial.depthWrite, material.depthWrite);
         });
+
+        it('should copy a PointsMaterial', function () {
+            const classificationScheme = { 0: { visible: true, name: 'test', color: new Color(1, 0, 0), opacity: 1 } };
+            const material = new PointsMaterial({
+                sizeMode: PNTS_SIZE_MODE.ADAPTIVE,
+                classificationScheme,
+            });
+
+            const copiedMaterial = material.clone();
+            assert.equal(copiedMaterial.sizeMode, PNTS_SIZE_MODE.ADAPTIVE);
+            assert.equal(copiedMaterial.classificationScheme, material.classificationScheme);
+            assert.equal(copiedMaterial.discreteScheme, material.discreteScheme);
+            assert.equal(copiedMaterial.gradients, material.gradients);
+        });
     });
 
     describe('#map', function () {

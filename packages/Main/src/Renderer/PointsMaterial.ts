@@ -416,19 +416,24 @@ class PointsMaterial extends THREE.ShaderMaterial {
      * @returns This material.
      */
     override copy(source: THREE.PointsMaterial | PointsMaterial): this {
-        if ((source as THREE.Material as THREE.ShaderMaterial).isShaderMaterial) {
+        if ('isShaderMaterial' in source) {
+            // Uniforms (thus size, sizeMode, color...) are cloned by
+            // THREE.ShaderMaterial.copy.
             super.copy(source);
+            this.classificationScheme = source.classificationScheme;
+            this.discreteScheme = source.discreteScheme;
+            this.gradients = source.gradients;
         } else {
             THREE.Material.prototype.copy.call(this, source);
+            this.color.copy(source.color);
+            this.size = source.size;
+            this.sizeAttenuation = source.sizeAttenuation;
+            this.fog = source.fog;
         }
 
-        // Parameters of THREE.PointsMaterial
-        this.color.copy(source.color);
+        // Share textures instead of the clones made by cloneUniforms
         this.map = source.map;
         this.alphaMap = source.alphaMap;
-        this.size = source.size;
-        this.sizeAttenuation = source.sizeAttenuation;
-        this.fog = source.fog;
 
         return this;
     }
