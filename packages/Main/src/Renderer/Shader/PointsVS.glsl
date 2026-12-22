@@ -70,17 +70,14 @@ int numberOfOnes(int number, int index) {
 
 float getLOD() {
     // Transform position from local space (relative to node origin)
-    // to octree space (relative to node bbox min)
-    vec3 pos = position - nodeBBoxMin;
-    vec3 offset = vec3(0.0, 0.0, 0.0);
+    // to normalized coordinates in the node bbox, in [0, 1)
+    vec3 p = (position - nodeBBoxMin) / nodeSize;
     int iOffset = int(nodeStartOffset);
     float depth = 0.0;
     for (float i = 0.0; i <= 30.0; i++) {
-        vec3 nodeSizeAtLevel = nodeSize / pow(2.0, i);
-
-        vec3 index3d = (pos - offset) / nodeSizeAtLevel;
-        index3d = clamp(floor(index3d + 0.5), 0.0, 1.0);
-        int index = int(round(4.0 * index3d.x + 2.0 * index3d.y + index3d.z));
+        // Child octant along each axis, then normalized coordinates in it
+        vec3 index3d = step(0.5, p);
+        int index = int(4.0 * index3d.x + 2.0 * index3d.y + index3d.z);
 
         vec4 value = texture2D(visibleNodes, vec2((float(iOffset) + 0.5) / float(VISIBLE_NODES_TEXTURE_WIDTH), 0.0));
         int mask = int(round(value.r * 255.0));
@@ -97,7 +94,7 @@ float getLOD() {
             // no more visible child nodes at this position
             return depth;
         }
-        offset = offset + (vec3(1.0, 1.0, 1.0) * nodeSizeAtLevel * 0.5) * index3d;
+        p = p * 2.0 - index3d;
     }
     return depth;
 }
