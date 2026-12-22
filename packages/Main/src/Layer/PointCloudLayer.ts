@@ -3,7 +3,7 @@ import TinyQueue from 'tinyqueue';
 import GeometryLayer from 'Layer/GeometryLayer';
 import PointsMaterial, { PNTS_MODE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 import Picking from 'Core/Picking';
-import { setAdaptiveSizeUniforms, updateVisibilityTexture } from 'Utils/PointCloudUtils';
+import AdaptiveSizeState from 'Utils/AdaptiveSizeState';
 
 import type PointCloudNode from 'Core/PointCloudNode';
 import type Source from 'Source/Source';
@@ -241,8 +241,7 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
     private _candidateNodes: TinyQueue<PointCloudNode>;
     private _visibleNodes = new Set<PointCloudNode>();
-    private _visibilityTextureNeedsUpdate = true;
-    private _nodeToTextureIndex: Map<PointCloudNode, number> | undefined;
+    private _adaptiveSize = new AdaptiveSizeState();
 
     /**
      * Constructs a new instance of point cloud layer.
@@ -352,7 +351,7 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             node.sse = -1;
             if (node.obj) { node.obj.visible = false; }
         }
-        this._visibilityTextureNeedsUpdate = true;
+        this._adaptiveSize.invalidate();
     }
 
     preUpdate(context: Context) {
@@ -549,10 +548,9 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             }
         }
 
-        if (this.root && this.isAdaptiveSize() && this._visibilityTextureNeedsUpdate) {
-            this._nodeToTextureIndex = updateVisibilityTexture(
+        if (this.root && this.isAdaptiveSize()) {
+            this._adaptiveSize.update(
                 this.material as unknown as THREE.ShaderMaterial, this.root, this._visibleNodes);
-            this._visibilityTextureNeedsUpdate = false;
         }
         this.dispatchEvent({ type: 'post-update' });
     }
@@ -571,8 +569,7 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     ) => {
         const node = object.userData.node as PointCloudNode | undefined;
         if (node && this.isAdaptiveSize()) {
-            setAdaptiveSizeUniforms(
-                this.material as unknown as THREE.ShaderMaterial, node, this._nodeToTextureIndex);
+            this._adaptiveSize.apply(this.material as unknown as THREE.ShaderMaterial, node);
         }
     };
 

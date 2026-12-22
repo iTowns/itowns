@@ -504,7 +504,7 @@ describe('PointCloudLayer', function () {
                 const uniforms = layer.material.uniforms;
                 assert.strictEqual(
                     uniforms.nodeStartOffset.value,
-                    layer._nodeToTextureIndex.get(layer.root),
+                    layer._adaptiveSize.nodeToTextureIndex.get(layer.root),
                 );
                 assert.strictEqual(uniforms.nodeSpacing.value, layer.root.pointSpacing);
                 assert.ok(uniforms.nodeSize.value.equals(layer.root.voxelOBB.box3D.getSize(new THREE.Vector3())));
@@ -536,7 +536,7 @@ describe('PointCloudLayer', function () {
                     layer._candidateNodes.push(node);
                 }
                 layer.postUpdate();
-                assert.strictEqual(layer._nodeToTextureIndex.size, width - 1);
+                assert.strictEqual(layer._adaptiveSize.nodeToTextureIndex.size, width - 1);
 
                 // A node missing from the texture points to its last, empty, texel
                 const lastChild = children[children.length - 1];
