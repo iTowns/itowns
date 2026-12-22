@@ -41,10 +41,9 @@ class PlanarView extends View {
      *  Between 0 and 1.
      */
     constructor(viewerDiv, extent, options = {}) {
-        THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-
         // Setup View
         super(extent.crs, viewerDiv, options);
+        this.camera3D.up.set(0, 0, 1);
         this.isPlanarView = true;
 
         // Configure camera

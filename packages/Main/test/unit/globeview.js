@@ -18,6 +18,11 @@ describe('GlobeView', function () {
         renderer,
         realisticLighting: true,
     });
+    it('uses Z-up for the camera without changing the Three.js default', function () {
+        assert.deepStrictEqual(viewer.camera3D.up.toArray(), [0, 0, 1]);
+        assert.deepStrictEqual(new THREE.Object3D().up.toArray(), [0, 1, 0]);
+    });
+
     const pickedPosition = new THREE.Vector3();
     pickedPosition.copy(viewer.camera.position());
 
