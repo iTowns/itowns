@@ -12,7 +12,6 @@ import { VIEW_EVENTS } from 'Core/View';
  * @import { Extent } from '@itowns/geographic'
  */
 
-THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 const targetPosition = new THREE.Vector3();
 const targetCoord = new Coordinates('EPSG:4326', 0, 0, 0);
 const ellipsoid = new Ellipsoid();
@@ -78,6 +77,7 @@ function proxyProperty(view, camera, rig, key) {
 class CameraRig extends THREE.Object3D {
     constructor() {
         super();
+        this.up.set(0, 0, 1);
         // seaLevel is on rig's z axis, it's at altitude zero
         this.seaLevel = new THREE.Object3D();
         // target is on seaLevel's z axis and target.position.z is the DEM altitude

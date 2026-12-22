@@ -12,8 +12,6 @@ function equalToFixed(value1, value2, toFixed) {
 }
 
 describe('Camera utils unit test', function () {
-    THREE.Object3D.DEFAULT_UP = new THREE.Vector3(0, 0, 1);
-
     const original = DEMUtils.getElevationValueAt;
 
     before(() => {
@@ -35,6 +33,7 @@ describe('Camera utils unit test', function () {
 
     const view = {};
     const camera = new THREE.PerspectiveCamera();
+    camera.up.set(0, 0, 1);
 
     view.getPickingPositionFromDepth = function getPickingPositionFromDepth() {
         return pickEllipsoid(camera);

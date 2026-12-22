@@ -109,9 +109,9 @@ class GlobeView extends View {
      * later via `this.shadows`.
      */
     constructor(viewerDiv, placement = {}, options = {}) {
-        THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
         // Setup View
         super('EPSG:4978', viewerDiv, options);
+        this.camera3D.up.set(0, 0, 1);
         this.isGlobeView = true;
 
         this.altitude = 10000000;
