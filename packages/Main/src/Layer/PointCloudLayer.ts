@@ -356,11 +356,6 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             this.material.opacity = this.opacity;
             this.material.size = this.pointSize;
             this.material.scale = context.camera.preSSE;
-            // Custom materials may need to update their uniforms
-            const material = this.material as PointsMaterial & { updateUniforms?: () => void };
-            if (material.updateUniforms) {
-                material.updateUniforms();
-            }
         }
 
         // Start updating from hierarchy root
