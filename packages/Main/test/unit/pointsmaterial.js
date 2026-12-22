@@ -4,8 +4,9 @@ import {
     Matrix3,
     PointsMaterial as TPointsMaterial,
     Texture,
+    Vector2,
 } from 'three';
-import PointsMaterial, { PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
+import PointsMaterial, { PNTS_MODE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 
 const uvTransform = new Matrix3().setUvTransform(
     4, 4, // offset
@@ -28,6 +29,46 @@ describe('PointsMaterial', function () {
                 new TPointsMaterial(),
                 new PointsMaterial(),
             );
+        });
+
+        it('should not throw when given sizeAttenuation', function () {
+            assert.doesNotThrow(() => new PointsMaterial({ sizeAttenuation: false }));
+        });
+    });
+
+    describe('uniform aliases', function () {
+        it('should init uniforms from options', function () {
+            const intensityRange = new Vector2(2, 4);
+            const material = new PointsMaterial({
+                mode: PNTS_MODE.INTENSITY,
+                intensityRange,
+                opacity: 0.5,
+            });
+
+            assert.equal(material.uniforms.mode.value, PNTS_MODE.INTENSITY);
+            assert.equal(material.uniforms.intensityRange.value, intensityRange);
+            assert.equal(material.uniforms.opacity.value, 0.5);
+        });
+
+        it('should alias properties to uniforms', function () {
+            const material = new PointsMaterial();
+
+            material.opacity = 0.25;
+            assert.equal(material.uniforms.opacity.value, 0.25);
+            material.uniforms.opacity.value = 0.75;
+            assert.equal(material.opacity, 0.75);
+
+            material.mode = PNTS_MODE.ELEVATION;
+            assert.equal(material.uniforms.mode.value, PNTS_MODE.ELEVATION);
+        });
+
+        it('should regenerate gradientTexture when calling setGradient()', function () {
+            const material = new PointsMaterial();
+            const previous = material.gradientTexture;
+
+            material.setGradient('VIRIDIS');
+            assert.notEqual(material.gradientTexture, previous);
+            assert.equal(material.uniforms.gradientTexture.value, material.gradientTexture);
         });
     });
 
@@ -52,6 +93,20 @@ describe('PointsMaterial', function () {
             assert.equal(copiedMaterial.vertexColors, material.vertexColors);
             assert.equal(copiedMaterial.transparent, material.transparent);
             assert.equal(copiedMaterial.depthWrite, material.depthWrite);
+        });
+
+        it('should copy a PointsMaterial', function () {
+            const classificationScheme = { 0: { visible: true, name: 'test', color: new Color(1, 0, 0), opacity: 1 } };
+            const material = new PointsMaterial({
+                sizeMode: PNTS_SIZE_MODE.ADAPTIVE,
+                classificationScheme,
+            });
+
+            const copiedMaterial = material.clone();
+            assert.equal(copiedMaterial.sizeMode, PNTS_SIZE_MODE.ADAPTIVE);
+            assert.equal(copiedMaterial.classificationScheme, material.classificationScheme);
+            assert.equal(copiedMaterial.discreteScheme, material.discreteScheme);
+            assert.equal(copiedMaterial.gradients, material.gradients);
         });
     });
 

@@ -10,9 +10,9 @@ type RenderMode = typeof MODES[keyof typeof MODES];
 
 /**
  * @privateRemarks
- * Look at the use of CommonMaterial in PointsMaterial to see why this interface
- * workaround is required: we're currently dynamically adding properties to
- * materials as aliases to the uniform values.
+ * This interface workaround is required because `mode` is not a property of
+ * `THREE.Material`: materials such as PointsMaterial expose it as an alias to
+ * a uniform value.
  */
 export interface ModalObject extends THREE.Object3D {
     mode: RenderMode;

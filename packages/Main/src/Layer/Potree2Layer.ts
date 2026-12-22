@@ -90,7 +90,6 @@ class Potree2Layer extends PointCloudLayer<Potree2Source> {
             const normal = Array.isArray(attributes) &&
                 attributes.find((elem: { name: string }) => elem.name.startsWith('NORMAL'));
             if (normal) {
-                // @ts-expect-error PointsMaterial is not typed
                 this.material.defines[normal.name] = 1;
             }
 
