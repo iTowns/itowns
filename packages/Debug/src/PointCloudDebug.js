@@ -234,10 +234,10 @@ export default {
                     });
             });
 
-            const gradiantsNames = Object.keys(layer.material.gradients);
-            styleUI.add({ gradient: gradiantsNames[0] }, 'gradient', gradiantsNames).name('gradient')
-                .onChange((value) => {
-                    layer.material.gradient = layer.material.gradients[value];
+            const gradientsNames = Object.keys(layer.material.gradients);
+            styleUI.add({ gradientName: gradientsNames[0] }, 'gradientName', gradientsNames).name('Gradient')
+                .onChange((gradientName) => {
+                    layer.material.setGradient(gradientName);
                     update();
                 });
             styleUI.add(layer, 'minIntensityRange', layer.minIntensityRange, layer.maxIntensityRange - 1).name('Intensity min')

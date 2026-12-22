@@ -62,11 +62,11 @@ describe('PointsMaterial', function () {
             assert.equal(material.uniforms.mode.value, PNTS_MODE.ELEVATION);
         });
 
-        it('should regenerate gradientTexture when setting gradient', function () {
+        it('should regenerate gradientTexture when calling setGradient()', function () {
             const material = new PointsMaterial();
             const previous = material.gradientTexture;
 
-            material.gradient = material.gradients.VIRIDIS;
+            material.setGradient('VIRIDIS');
             assert.notEqual(material.gradientTexture, previous);
             assert.equal(material.uniforms.gradientTexture.value, material.gradientTexture);
         });

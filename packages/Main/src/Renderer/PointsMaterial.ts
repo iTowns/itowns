@@ -673,9 +673,12 @@ class PointsMaterial extends THREE.ShaderMaterial {
         this.uniforms.gradientTexture.value = texture;
     }
 
-    /** Sets the gradient to use for display, regenerating `gradientTexture`. */
-    set gradient(value: Gradient) {
-        this.gradientTexture = generateGradientTexture(value);
+    /**
+     * Sets the gradient to use for display, regenerating `gradientTexture`.
+     * @param name - The name of a gradient in `gradients`.
+     */
+    setGradient(name: string): void {
+        this.gradientTexture = generateGradientTexture(this.gradients[name]);
     }
 
     recomputeClassification() {
