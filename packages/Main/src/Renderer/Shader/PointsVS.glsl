@@ -49,47 +49,35 @@ attribute float scanAngle;
 
 // Adaptive point size calculation functions (from Potree)
 /**
- * number of 1-bits up to inclusive index position
- * number is treated as if it were an integer in the range 0-255
- *
+ * number of 1-bits of an 8-bit mask strictly below index position
+ * (arithmetic popcount, since bitCount is not available in GLSL ES 3.00)
  */
-int numberOfOnes(int number, int index) {
-    int numOnes = 0;
-    int tmp = 128;
-    for (int i = 7; i >= 0; i--) {
-        if (number >= tmp) {
-            number = number - tmp;
-            if (i <= index) {
-                numOnes++;
-            }
-        }
-        tmp = tmp / 2;
-    }
-    return numOnes;
+int countOnesBelow(int mask, int index) {
+    int x = mask & ((1 << index) - 1);
+    x = x - ((x >> 1) & 0x55);
+    x = (x & 0x33) + ((x >> 2) & 0x33);
+    return (x + (x >> 4)) & 0x0F;
 }
 
 float getLOD() {
     // Transform position from local space (relative to node origin)
-    // to octree space (relative to node bbox min)
-    vec3 pos = position - nodeBBoxMin;
-    vec3 offset = vec3(0.0, 0.0, 0.0);
+    // to normalized coordinates in the node bbox, in [0, 1)
+    vec3 p = (position - nodeBBoxMin) / nodeSize;
     int iOffset = int(nodeStartOffset);
     float depth = 0.0;
     for (float i = 0.0; i <= 30.0; i++) {
-        vec3 nodeSizeAtLevel = nodeSize / pow(2.0, i);
+        // Child octant along each axis, then normalized coordinates in it
+        vec3 index3d = step(0.5, p);
+        int index = int(4.0 * index3d.x + 2.0 * index3d.y + index3d.z);
 
-        vec3 index3d = (pos - offset) / nodeSizeAtLevel;
-        index3d = clamp(floor(index3d + 0.5), 0.0, 1.0);
-        int index = int(round(4.0 * index3d.x + 2.0 * index3d.y + index3d.z));
-
-        vec4 value = texture2D(visibleNodes, vec2((float(iOffset) + 0.5) / 2048.0, 0.0));
+        vec4 value = texture2D(visibleNodes, vec2((float(iOffset) + 0.5) / float(VISIBLE_NODES_TEXTURE_WIDTH), 0.0));
         int mask = int(round(value.r * 255.0));
         bool childNodeExist = bool(((mask >> index) & 1) != 0);
 
         if (childNodeExist) {
             int greenChannelOffset = int(round(value.g * 255.0)) * 256;
             int blueChannelOffset = int(round(value.b * 255.0));
-            int childIndexOffset = numberOfOnes(mask, index - 1);
+            int childIndexOffset = countOnesBelow(mask, index);
             int totalOffset = greenChannelOffset + blueChannelOffset + childIndexOffset;
             iOffset = iOffset + totalOffset;
             depth++;
@@ -97,7 +85,7 @@ float getLOD() {
             // no more visible child nodes at this position
             return depth;
         }
-        offset = offset + (vec3(1.0, 1.0, 1.0) * nodeSizeAtLevel * 0.5) * index3d;
+        p = p * 2.0 - index3d;
     }
     return depth;
 }

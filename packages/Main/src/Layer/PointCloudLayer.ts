@@ -3,7 +3,7 @@ import TinyQueue from 'tinyqueue';
 import GeometryLayer from 'Layer/GeometryLayer';
 import PointsMaterial, { PNTS_MODE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 import Picking from 'Core/Picking';
-import { computeVisibilityTextureData } from 'Utils/PointCloudUtils';
+import AdaptiveSizeState from 'Utils/AdaptiveSizeState';
 
 import type PointCloudNode from 'Core/PointCloudNode';
 import type Source from 'Source/Source';
@@ -53,6 +53,11 @@ export interface PointCloudLayerParameters {
     maxElevationRange?: number;
     minAngleRange?: number;
     maxAngleRange?: number;
+    /**
+     * The material used to display the points. If it is a `PointsMaterial`,
+     * the layer sets its `onBeforeRender` callback (used by the adaptive size
+     * mode), so it must not be shared between layers.
+     */
     material?: THREE.Material;
     /**
      * The displaying mode of the points. Values are specified in
@@ -228,13 +233,15 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     /**
      * The material to use to display the points of the cloud.
      * Be default it is a new `PointsMaterial`.
+     * If it is a `PointsMaterial`, the layer sets its `onBeforeRender` callback
+     * (used by the adaptive size mode), so it must not be shared with another
+     * layer.
      */
     material: THREE.PointsMaterial;
 
     private _candidateNodes: TinyQueue<PointCloudNode>;
     private _visibleNodes = new Set<PointCloudNode>();
-    private _visibilityTextureNeedsUpdate = true;
-    private _visibilityTextureData: { data: Uint8Array; nodeToIndex: Map<PointCloudNode, number> } | undefined;
+    private _adaptiveSize = new AdaptiveSizeState();
 
     /**
      * Constructs a new instance of point cloud layer.
@@ -314,6 +321,9 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
         // @ts-expect-error PointsMaterial is not typed yet
         this.material.mode = mode || PNTS_MODE.COLOR;
+        if (this.material instanceof PointsMaterial) {
+            this.material.onBeforeRender = this.materialBeforeRender;
+        }
 
         this.root = undefined;
 
@@ -341,7 +351,7 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             node.sse = -1;
             if (node.obj) { node.obj.visible = false; }
         }
-        this._visibilityTextureNeedsUpdate = true;
+        this._adaptiveSize.invalidate();
     }
 
     preUpdate(context: Context) {
@@ -538,56 +548,30 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
             }
         }
 
-        // @ts-expect-error PointsMaterial is not typed yet
-        if (this.root && (this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE)) {
-            if (this._visibilityTextureNeedsUpdate || this._visibilityTextureData === undefined) {
-                this._visibilityTextureData =
-                    computeVisibilityTextureData(this.root, Array.from(this._visibleNodes));
-                this._visibilityTextureNeedsUpdate = false;
-            }
-
-            const { data: textureData, nodeToIndex } = this._visibilityTextureData;
-
-            // @ts-expect-error PointsMaterial is not typed yet
-            const vnt = this.material.visibleNodes;
-            const data = vnt.image.data;
-            data.fill(0);
-            data.set(textureData);
-            vnt.needsUpdate = true;
-
-            // Use box3D (projected in the local geometry coordinate frame) for
-            // nodeSize and bboxMin, because the vertex shader positions are
-            // expressed in that same local frame after CRS reprojection and
-            // quaternion rotation applied by the parsers.
-
-            for (const pts of this.group.children) {
-                const node = pts.userData.node;
-                const nodeStartOffset = nodeToIndex.get(node);
-
-                if (nodeStartOffset === undefined) {
-                    continue;
-                }
-
-                const nodeSize = node.voxelOBB.box3D.getSize(new THREE.Vector3());
-                const nodeSpacing = node.pointSpacing;
-                const bboxMin = node.voxelOBB.box3D.min.clone();
-
-                pts.onBeforeRender = (_renderer, _scene, _camera, _geometry, material) => {
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeStartOffset.value = nodeStartOffset;
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeSize.value.copy(nodeSize);
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeSpacing.value = nodeSpacing;
-                    // @ts-expect-error Material is not typed yet
-                    material.uniforms.nodeBBoxMin.value.copy(bboxMin);
-                    // @ts-expect-error Material is not typed yet
-                    material.uniformsNeedUpdate = true;
-                };
-            }
+        if (this.root && this.isAdaptiveSize()) {
+            this._adaptiveSize.update(
+                this.material as unknown as THREE.ShaderMaterial, this.root, this._visibleNodes);
         }
         this.dispatchEvent({ type: 'post-update' });
     }
+
+    private isAdaptiveSize() {
+        // @ts-expect-error PointsMaterial is not typed yet
+        return this.material.sizeMode === PNTS_SIZE_MODE.ADAPTIVE;
+    }
+
+    private materialBeforeRender = (
+        _renderer: THREE.WebGLRenderer,
+        _scene: THREE.Scene,
+        _camera: THREE.Camera,
+        _geometry: THREE.BufferGeometry,
+        object: THREE.Object3D,
+    ) => {
+        const node = object.userData.node as PointCloudNode | undefined;
+        if (node && this.isAdaptiveSize()) {
+            this._adaptiveSize.apply(this.material as unknown as THREE.ShaderMaterial, node);
+        }
+    };
 
     // @ts-expect-error Layer and Picking are not typed yet
     pickObjectsAt(view, mouse, radius, target = []) {
