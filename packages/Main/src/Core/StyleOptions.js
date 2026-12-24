@@ -20,7 +20,7 @@ import * as maplibre from '@maplibre/maplibre-gl-style-spec';
  * @property {object} [fill] - Fill style for polygons.
  * @property {string | Function | THREE.Color} [fill.color] - Defines the main fill color. Can be
  * any [valid color string](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value).
- * Default is no value, which means no fill.
+ * Default is no value, which means no fill. For a `GeometryLayer`, default is white.
  * If the `Layer` is a `GeometryLayer` you can use `THREE.Color`.
  * @property {Image | Canvas | string | object | Function} [fill.pattern] - Defines a pattern to fill the
  * surface with. It can be an `Image` to use directly, an url to fetch the pattern or an object containing

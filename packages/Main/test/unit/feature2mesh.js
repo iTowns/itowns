@@ -131,6 +131,50 @@ describe('Feature2Mesh', function () {
             }).catch(done);
     });
 
+    it('polygon without fill color is white', function (done) {
+        parsed
+            .then((collection) => {
+                const mesh = Feature2Mesh.convert()(collection).meshes.children[0];
+                const colors = mesh.geometry.getAttribute('color').array;
+                assert.ok(colors.length > 0);
+                assert.ok(colors.every(c => c === 255));
+                done();
+            }).catch(done);
+    });
+
+    it('extruded polygon without fill color has a white top and a half-dark base', function (done) {
+        parsed
+            .then((collection) => {
+                const style = { fill: { extrusion_height: 50 } };
+                const mesh = Feature2Mesh.convert({ style })(collection).meshes.children[0];
+                const colors = mesh.geometry.getAttribute('color').array;
+                const base = colors.subarray(0, colors.length / 2);
+                const top = colors.subarray(colors.length / 2);
+                assert.ok(top.length > 0);
+                assert.ok(top.every(c => c === 255));
+                assert.ok(base.every(c => c === 127));
+                done();
+            }).catch(done);
+    });
+
+    it('polygon becomes white when its fill color is removed', function (done) {
+        parsed
+            .then((collection) => {
+                const layer = {
+                    style: new Style({ fill: { color: 'red' } }),
+                    convert: Feature2Mesh.convert(),
+                };
+                const mesh = layer.convert.call(layer, collection).meshes.children[0];
+                const colors = mesh.geometry.getAttribute('color').array;
+                assert.deepEqual([...colors.subarray(0, 3)], [255, 0, 0]);
+
+                layer.style.fill.color = undefined;
+                applyStyle(mesh, collection, layer.style, ['color']);
+                assert.ok(colors.every(c => c === 255));
+                done();
+            }).catch(done);
+    });
+
     it('update polygon color and altitude', function (done) {
         parsed
             .then((collection) => {

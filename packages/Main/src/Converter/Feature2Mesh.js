@@ -38,6 +38,7 @@ let lastZAxis;
 let wedgeScratch; // collection of vectors used while building spherical wedges
 
 const _color = new THREE.Color();
+const defaultFillColor = 0xffffff;
 const maxValueUint8 = 2 ** 8 - 1;
 const maxValueUint16 = 2 ** 16 - 1;
 const maxValueUint32 = 2 ** 32 - 1;
@@ -144,7 +145,7 @@ export class FeatureMesh extends THREE.Group {
     }
 }
 
-function toColor(color) {
+function toColor(color, defaultColor) {
     if (color) {
         if (color.type == 'Color') {
             return color;
@@ -152,7 +153,7 @@ function toColor(color) {
             return _color.set(color);
         }
     } else {
-        return _color.set(Math.random() * 0xffffff);
+        return _color.set(defaultColor ?? Math.random() * 0xffffff);
     }
 }
 
@@ -886,7 +887,7 @@ function updatePolygonBuffers(featureMesh, buffers, id) {
         }
 
         if (colors) {
-            toColor(style.fill.color).multiplyScalar(255).toArray(colors, v);
+            toColor(style.fill.color, defaultFillColor).multiplyScalar(255).toArray(colors, v);
         }
 
         if (batchIds) { batchIds[j] = id; }
@@ -1035,7 +1036,7 @@ function updateExtrudedPolygonBuffers(featureMesh, buffers, id) {
         // coloring base and top mesh
         if (colors) {
             const { color } = style.fill;
-            const meshColor = toColor(color).multiplyScalar(255);
+            const meshColor = toColor(color, defaultFillColor).multiplyScalar(255);
             meshColor.toArray(colors, t);
             meshColor.multiplyScalar(0.5).toArray(colors, i); // base is half-dark
         }

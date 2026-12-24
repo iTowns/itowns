@@ -250,8 +250,8 @@ nice view of our buildings :
 ## Coloring the data
 
 We are not yet touching the color of the buildings. This results in every
-building being randomly colored at each time. To solve this, as we did before,
-we can add a `color` parameter to the `Style.fill` property.
+building being colored in white, which is the default. To change this, as we did
+before, we can add a `color` parameter to the `Style.fill` property.
 
 ```js
 function setColor(properties) {
