@@ -55,6 +55,9 @@ The following people have contributed to iTowns.
   * [Alexis DELFORGES](https://github.com/pourfex)
   * [Tim Ebben](https://github.com/tebben)
 
+* Individual contributors
+  * [Muhammad Ammaad Tehseen](https://github.com/MAmmaadTehseen)
+
 The following organizations are the current maintainers of iTowns:
 * IGN (http://www.ign.fr)
 * Ciril Group (https://www.cirilgroup.com/)
