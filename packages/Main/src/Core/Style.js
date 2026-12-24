@@ -278,7 +278,8 @@ function _addIcon(icon, domElement, opt) {
  * @property {string | Function | THREE.Color} fill.color - Defines the main color of the filling. Can be
  * any [valid color
  * string](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value).
- * Default is no value, indicating that no filling needs to be done.
+ * Default is no value, indicating that no filling needs to be done. For a `GeometryLayer`,
+ * default is white.
  * If the `Layer` is a `GeometryLayer` you can use `THREE.Color`.
  * @property {Image | Canvas | string | object | Function} [fill.pattern] - Defines a pattern to fill the
  * surface with. It can be an `Image` to use directly, an url to fetch the pattern or an object containing
