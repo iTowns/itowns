@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import {
+    CameraUtils,
     Coordinates,
     CopcSource, CopcLayer,
     EntwinePointTileSource, EntwinePointTileLayer,
@@ -56,12 +57,16 @@ export function zoomToLayer(view, layer) {
     const radius = length / 2;
     const distance = radius / Math.tan(fov / 2);
 
-    camera.position.copy(center).addScaledVector(new Vector3(0, 0, 1), distance);
-    camera.up.copy(new Vector3(0, 1, 0));
     camera.far = 2 * distance;
-    camera.lookAt(center);
     camera.updateProjectionMatrix();
-    view.notifyChange(camera);
+
+    // look at the center of the layer from above, with the north upward
+    CameraUtils.transformCameraToLookAtTarget(view, camera, {
+        coord: new Coordinates(view.referenceCrs).setFromVector3(center),
+        range: distance,
+        tilt: 90,
+        heading: 0,
+    });
 }
 
 export function zoomToLayerGlobe(view, layer) {

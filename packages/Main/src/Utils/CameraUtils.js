@@ -35,6 +35,14 @@ function tileLayer(view) {
     return view.getLayers(l => l.isTiledGeometryLayer)[0];
 }
 
+// The crs in which the altitude of the target is expressed. A view can have no
+// tiled geometry layer, for example when it only displays a point cloud.
+function targetCrs(view) {
+    const layer = tileLayer(view);
+    if (layer) { return layer.extent.crs; }
+    return view.referenceCrs == 'EPSG:4978' ? 'EPSG:4326' : view.referenceCrs;
+}
+
 export function getLookAtFromMath(view, camera) {
     const direction = new THREE.Vector3(0, 0, 0.5);
     direction.unproject(camera);
@@ -134,14 +142,18 @@ class CameraRig extends THREE.Object3D {
     }
 
     setTargetFromCoordinate(view, coord) {
-        // compute precise coordinate (coord) altitude and clamp it above seaLevel
-        coord.as(tileLayer(view).extent.crs, this.coord);
-        const altitude = Math.max(0, DEMUtils.getElevationValueAt(
-            tileLayer(view),
-            this.coord,
-            DEMUtils.PRECISE_READ_Z,
-        ) || this.coord.z);
-        this.coord.z = altitude;
+        const layer = tileLayer(view);
+        coord.as(targetCrs(view), this.coord);
+        if (layer) {
+            // compute precise coordinate (coord) altitude and clamp it above seaLevel
+            this.coord.z = Math.max(0, DEMUtils.getElevationValueAt(
+                layer,
+                this.coord,
+                DEMUtils.PRECISE_READ_Z,
+            ) || this.coord.z);
+        }
+        // without ground, the altitude of the given coordinate is kept
+        const altitude = this.coord.z;
         // adjust target's position with clamped altitude
         this.coord.as(view.referenceCrs).toVector3(targetPosition);
         if (view.referenceCrs == 'EPSG:4978') {
@@ -286,7 +298,7 @@ class CameraRig extends THREE.Object3D {
                 params.callback(this);
             }
             targetCoord.crs = view.referenceCrs;
-            targetCoord.setFromVector3(this.targetWorldPosition).as(tileLayer(view).extent.crs, this.coord);
+            targetCoord.setFromVector3(this.targetWorldPosition).as(targetCrs(view), this.coord);
             view.notifyChange(camera);
         };
 
@@ -316,13 +328,18 @@ class CameraRig extends THREE.Object3D {
         this.removeAll();
     }
 
-    // update target position to coordinate's altitude
+    // update target position to the ground's altitude, or to the coordinate's
+    // altitude if the view has no ground
     addPlaceTargetOnGround(view, camera, coord, options = { t: 1.0 }) {
         this.removePlaceTargetOnGround(view);
         if (view && camera) {
             const startAltitude = this.target.position.z;
+            const coordAltitude = coord ? coord.as(targetCrs(view)).z : startAltitude;
             this.placeTargetOnGround = () => {
-                const altitude = Math.max(0, DEMUtils.getElevationValueAt(tileLayer(view), coord || this.coord, DEMUtils.PRECISE_READ_Z) || 0);
+                const layer = tileLayer(view);
+                const altitude = layer ?
+                    Math.max(0, DEMUtils.getElevationValueAt(layer, coord || this.coord, DEMUtils.PRECISE_READ_Z) || 0) :
+                    coordAltitude;
                 this.target.position.z = startAltitude * (1.0 - options.t) + altitude * options.t;
                 this.target.updateMatrixWorld(true);
                 this.applyTransformToCamera(view, camera);
@@ -353,7 +370,37 @@ export function getRig(camera) {
 
 /**
  * Utility functions to transform the camera, such as moving it to look at a
- * target or an extent.
+ * target or an extent. They work with any {@link View}, planar or globe.
+ *
+ * The camera is placed relatively to the target it looks at, with the `coord`,
+ * `tilt`, `heading` and `range` parameters (see {@link CameraTransformOptions}).
+ * A parameter that is not given keeps its current value.
+ *
+ * Some behaviours to know before using these functions:
+ * - If the view has a tiled geometry layer (the ground), the target is placed on
+ * it: the altitude of `coord` is replaced by the elevation of the ground, and
+ * follows it when more precise elevation data are loaded. If the view has no
+ * such layer, the altitude of `coord` is used.
+ * - The target stays on the ground until the camera is moved by something else
+ * (controls for example) or {@link CameraUtils.stop} is called. To detect such a
+ * move, the position and the quaternion of the camera are observed, unless the
+ * `proxy` parameter is `false`. In that case, you have to call
+ * {@link CameraUtils.stop} before moving the camera yourself.
+ * - The `near` and `far` planes of the camera are not modified.
+ * - In a {@link GlobeView}, prefer {@link GlobeControls#lookAtCoordinate}, which
+ * uses these functions and also keeps the controls up to date.
+ *
+ * @example <caption>Look at a coordinate from the south, with an animation</caption>
+ * CameraUtils.animateCameraToLookAtTarget(view, view.camera3D, {
+ *     coord: new Coordinates('EPSG:4326', 2.35, 48.85),
+ *     tilt: 45,
+ *     heading: 0,
+ *     range: 2000,
+ *     time: 3000,
+ * });
+ *
+ * @example <caption>Display a whole extent</caption>
+ * CameraUtils.transformCameraToLookAtTarget(view, view.camera3D, extent);
  *
  * @category Controls
  */
