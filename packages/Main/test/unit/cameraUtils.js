@@ -174,4 +174,73 @@ describe('Camera utils unit test', function () {
             subExtent.planarDimensions().y / (2 * Math.tan(THREE.MathUtils.degToRad(camera3D.fov) / 2)) < 10 ** -14,
         );
     });
+
+    describe('without tiled geometry layer', function () {
+        const planarCoord = new Coordinates('EPSG:2154', 650000, 6860000, -25);
+
+        function createView(referenceCrs) {
+            const requesters = new Set();
+            return {
+                referenceCrs,
+                requesters,
+                getLayers: () => [],
+                getPickingPositionFromDepth: () => {},
+                addFrameRequester: (event, requester) => requesters.add(requester),
+                removeFrameRequester: (event, requester) => requesters.delete(requester),
+                notifyChange: () => {},
+                dispatchEvent: () => {},
+            };
+        }
+
+        it('should look at the target from above in a planar view', async function () {
+            const planarView = createView('EPSG:2154');
+            const { camera3D } = new Camera(planarView.referenceCrs, 60, 40);
+
+            const result = await CameraUtils.transformCameraToLookAtTarget(planarView, camera3D, {
+                coord: planarCoord, range: 500, tilt: 90, heading: 0,
+            });
+
+            // the altitude of the coordinate is kept, even below zero
+            assert.equal(result.coord.altitude, -25);
+            assert.ok(camera3D.position.distanceTo(new THREE.Vector3(650000, 6860000, 475)) < 1e-6);
+            // looking down, with the north upward
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera3D.quaternion);
+            const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera3D.quaternion);
+            assert.ok(forward.distanceTo(new THREE.Vector3(0, 0, -1)) < 1e-6);
+            assert.ok(up.distanceTo(new THREE.Vector3(0, 1, 0)) < 1e-6);
+        });
+
+        it('should look at the target in a globe view', async function () {
+            const globeView = createView('EPSG:4978');
+            const { camera3D } = new Camera(globeView.referenceCrs, 60, 40);
+            const target = new Coordinates('EPSG:4326', 2.35, 48.85, 120);
+
+            const result = await CameraUtils.transformCameraToLookAtTarget(globeView, camera3D, {
+                coord: target.as('EPSG:4978'), range: 500, tilt: 45, heading: 0,
+            });
+
+            assert.ok(Math.abs(result.coord.longitude - target.longitude) < 1e-6);
+            assert.ok(Math.abs(result.coord.latitude - target.latitude) < 1e-6);
+            assert.ok(Math.abs(result.coord.altitude - target.altitude) < 1e-3);
+            const position = target.as('EPSG:4978').toVector3();
+            assert.ok(Math.abs(camera3D.position.distanceTo(position) - 500) < 1e-3);
+        });
+
+        it('should animate the camera to the altitude of the target', async function () {
+            const planarView = createView('EPSG:2154');
+            const { camera3D } = new Camera(planarView.referenceCrs, 60, 40);
+            camera3D.position.set(649000, 6859000, 2000);
+
+            const animation = CameraUtils.animateCameraToLookAtTarget(planarView, camera3D, {
+                coord: planarCoord, range: 500, tilt: 90, heading: 0, time: 20,
+            });
+            const loop = setInterval(() => planarView.requesters.forEach(requester => requester()), 5);
+            const result = await animation;
+            planarView.requesters.forEach(requester => requester());
+            clearInterval(loop);
+
+            assert.ok(result.finished);
+            assert.ok(camera3D.position.distanceTo(new THREE.Vector3(650000, 6860000, 475)) < 1e-6);
+        });
+    });
 });
