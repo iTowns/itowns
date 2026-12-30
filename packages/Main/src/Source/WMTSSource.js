@@ -74,12 +74,13 @@ class WMTSSource extends TMSSource {
         this.isWMTSSource = true;
 
         const urlObj = new URL(this.url);
-        urlObj.searchParams.set('LAYER', source.name);
-        urlObj.searchParams.set('FORMAT', this.format);
+        // Follow WMTS 1.0.0, section 8.2.1 (Table 29), to facilitate URL-based caching.
         urlObj.searchParams.set('SERVICE', 'WMTS');
-        urlObj.searchParams.set('VERSION', source.version || '1.0.0');
         urlObj.searchParams.set('REQUEST', 'GetTile');
+        urlObj.searchParams.set('VERSION', source.version || '1.0.0');
+        urlObj.searchParams.set('LAYER', source.name);
         urlObj.searchParams.set('STYLE', source.style || 'normal');
+        urlObj.searchParams.set('FORMAT', this.format);
         urlObj.searchParams.set('TILEMATRIXSET', source.tileMatrixSet);
         urlObj.searchParams.set('TILEMATRIX', '%TILEMATRIX');
         urlObj.searchParams.set('TILEROW', '%ROW');

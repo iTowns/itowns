@@ -28,6 +28,20 @@ describe('WMTSSource', function () {
         assert.ok(source.hasData(extent));
     });
 
+    it('should order GetTile parameters as recommended by WMTS 1.0.0', function () {
+        const source = new WMTSSource({
+            ...paramsWMTS,
+            url: 'https://example.com/wmts?key=abc',
+            crs: 'EPSG:3857',
+            format: 'image/jpeg',
+        });
+        const tile = new Tile('TMS:3857', 6, 22, 32);
+        assert.strictEqual(source.urlFromExtent(tile),
+            'https://example.com/wmts?key=abc&SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
+            '&LAYER=name&STYLE=normal&FORMAT=image/jpeg' +
+            '&TILEMATRIXSET=PM&TILEMATRIX=6&TILEROW=22&TILECOL=32');
+    });
+
     it('should instance with tileMatrixSet', function () {
         paramsWMTS.tileMatrixSet = 'PM';
         paramsWMTS.tileMatrixSetLimits = {
